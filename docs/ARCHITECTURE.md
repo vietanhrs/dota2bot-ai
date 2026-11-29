@@ -334,14 +334,20 @@ Located in `mode_*_generic.lua` files:
 | `mode_rune_generic.lua`      | Rune pickup                    |
 | `mode_ward_generic.lua`      | Ward placement                 |
 | `mode_outpost_generic.lua`   | Outpost control                |
+| `mode_watcher_generic.lua`   | Vision Watcher control; overrides the separate native mode |
 
-`mode_outpost_generic.lua` also delegates nearby vision Watcher interactions to
-`FunLib/aba_watcher.lua` (hand-written Lua, no TypeScript counterpart). Watchers
-use `ability_lamp_use` and are available independently of the Outpost tier-2
-prerequisite. Unverified interaction routes are tested only within cast range,
-with no attack-order fallback. Failed interactions disable capture for the team
-for the match; a shared idle watchdog also limits stuck Watcher channels across
-mode changes. Approaches are allowed only after a confirmed capture. The older
+`mode_watcher_generic.lua` delegates to `FunLib/aba_watcher.lua` (hand-written
+Lua, no TypeScript counterpart). The engine has a separate Watcher mode,
+`DOTA_BOT_MODE_WATCHER = 28`; an Outpost override cannot suppress its native
+fallback. Keep Watcher callbacks defined even if no live hero or usable
+interaction exists, returning zero desire to opt out. The installed November
+2026 build exposes `modifier_watcher_state`, whose presence does not establish
+readiness or ownership through the Bot API; these Watchers are skipped. Legacy
+`modifier_lamp_*` interactions remain bounded and opportunistic, using
+`ability_lamp_use` only in range until a capture route is verified. Failed
+interactions disable capture for the team for the match, and the shared idle
+watchdog limits stuck Watcher channels across mode changes. Outpost mode handles
+Outposts only. The older
 `aba_site` helpers named `WatchTower` still refer to Outposts, including teleport
 destinations; do not repurpose them for vision Watchers. See
 [WATCHER_INVESTIGATION.md](WATCHER_INVESTIGATION.md) for behavior and validation.

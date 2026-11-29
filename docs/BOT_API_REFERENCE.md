@@ -1828,6 +1828,14 @@ BOT_MODE_FARM               BOT_MODE_DEFEND_ALLY       BOT_MODE_EVASIVE_MANEUVER
 BOT_MODE_ROSHAN             BOT_MODE_ITEM              BOT_MODE_WARD
 ```
 
+Newer engine modes include `DOTA_BOT_MODE_WATCHER = 28` (distinct from
+`DOTA_BOT_MODE_OUTPOST = 26`). These names are engine/protobuf enum identifiers;
+the corresponding `BOT_MODE_WATCHER` Lua global is not necessarily exported.
+Override Watcher behavior with `mode_watcher_generic.lua`, not the Outpost
+script. A defined `GetDesire()` returning zero suppresses mode selection;
+omitting a callback/file allows the native behavior to run. See
+[WATCHER_INVESTIGATION.md](WATCHER_INVESTIGATION.md) for the local build evidence.
+
 ### Desire Values
 
 | Constant | Value | Alias |

@@ -8,7 +8,9 @@ local passed = 0
 
 BOT_MODE_DESIRE_NONE, BOT_MODE_DESIRE_HIGH = 0, 0.7
 BOT_ACTION_DESIRE_NONE = 0
-BOT_MODE_NONE, BOT_MODE_FARM, BOT_MODE_OUTPOST = 0, 17, 23
+BOT_ACTION_DESIRE_VERYLOW, BOT_ACTION_DESIRE_HIGH = 0.1, 0.7
+BOT_MODE_NONE, BOT_MODE_FARM, BOT_MODE_OUTPOST = 0, 17, 26
+local WATCHER_MODE = 28 -- Current engine enum; BOT_MODE_WATCHER is not exported in all builds.
 BOT_MODE_ATTACK, BOT_MODE_ROAM, BOT_MODE_TEAM_ROAM = 2, 3, 16
 BOT_MODE_RUNE, BOT_MODE_WARD, BOT_MODE_SECRET_SHOP, BOT_MODE_DEFEND_ALLY = 7, 22, 5, 18
 UNIT_LIST_ALL = 0
@@ -20,10 +22,15 @@ function GetTeam() return 2 end
 function GetOpposingTeam() return 3 end
 function GetBot() return scene.bot end
 function GetUnitList() return scene.units end
-function GetTower() return {} end -- All tier-2 towers are still standing.
+function GetTower() if not scene.tier2Down then return {} end end
+function GetHeroLastSeenInfo() return {} end
 function GetTeamPlayers() return scene.playerIDs end
 function GetTeamMember(index) return scene.allies[index] end
 function GetUnitToUnitDistance(a, b) return math.abs(a.location.x - b.location.x) end
+function RemapValClamped(value, low, high, from, to)
+    local fraction = math.max(0, math.min(1, (value - low) / (high - low)))
+    return from + fraction * (to - from)
+end
 
 local function unit(name, distance, modifiers, team)
     local u = {
@@ -61,6 +68,7 @@ local function hero(id)
     function b:IsHero() return true end
     function b:GetPlayerID() return self.id end
     function b:GetActiveMode() return self.mode end
+    function b:GetCurrentVisionRange() return 1200 end
     function b:IsChanneling() return self.channel == true end
     function b:IsCastingAbility() return self.casting == true end
     function b:IsUsingAbility() return self.using == true end
@@ -97,7 +105,10 @@ function J.IsDefending() return scene.defend == true end
 function J.IsDoingRoshan() return scene.roshan == true end
 function J.IsDoingTormentor() return scene.tormentor == true end
 function J.Utils.IsTeamPushingSecondTierOrHighGround() return scene.teamPush == true end
+function J.Utils.IsBotThinkingMeaningfulAction() return false end
 function J.GetEnemiesAroundAncient() return scene.baseEnemies or 0 end
+function J.GetProperTarget() return nil end
+function J.GetNumOfAliveHeroes() return 5 end
 function J.GetEnemiesNearLoc() return scene.enemies or {} end
 function J.GetLastSeenEnemiesNearLoc() return scene.lastSeenEnemies or {} end
 function J.CanNotUseAction(b)
@@ -130,6 +141,19 @@ local function begin()
     controller.Think(bot)
     assert(#bot.orders == 1 and bot.orders[1].kind == 'ability')
     return controller, bot, watcher
+end
+
+local function loadMode(path)
+    local env = setmetatable({ dofile = function(module) return realDofile(module .. '.lua') end }, { __index = _G })
+    local chunk
+    if setfenv ~= nil then
+        chunk = assert(loadfile(path))
+        setfenv(chunk, env)
+    else
+        chunk = assert(loadfile(path, 't', env))
+    end
+    chunk()
+    return env
 end
 
 test('in-range Watcher receives one real ability order', function()
@@ -361,21 +385,115 @@ test('unsafe and important behaviors keep priority', function()
     end
 end)
 
-test('actual objective mode releases failure before tier-2 falls', function()
+test('actual Watcher mode releases failure before tier-2 falls', function()
     local _, b = reset()
-    dofile = function(path) return realDofile(path .. '.lua') end
-    realDofile('bots/mode_outpost_generic.lua')
-    assert(GetDesire() > 0)
-    b.mode = BOT_MODE_OUTPOST
-    Think()
+    local mode = loadMode('bots/mode_watcher_generic.lua')
+    assert(mode.GetDesire() > 0)
+    b.mode = WATCHER_MODE
+    mode.Think()
     assert(b.orders[1].kind == 'ability')
     scene.time = 31.6
-    assert(GetDesire() == 0)
-    OnEnd()
+    assert(mode.GetDesire() == 0)
+    mode.OnEnd()
     assert(b.orders[2].kind == 'clear')
     scene.time = 100
-    assert(GetDesire() == 0 and #b.orders == 2)
-    dofile = realDofile
+    assert(mode.GetDesire() == 0 and #b.orders == 2)
+end)
+
+test('Outpost override alone leaves the native Watcher mode free to jitter indefinitely', function()
+    local c, b, w = reset()
+    b.ability = nil
+    w.modifiers = { modifier_watcher_state = true }
+    local outpost = loadMode('bots/mode_outpost_generic.lua')
+    assert(outpost.GetDesire() == 0)
+    -- Reproduce the missing-override path: the native mode selects itself and
+    -- issues small moves, with no ability/channel for the old watchdog to see.
+    for tick = 1, 100 do
+        scene.time = 30 + tick
+        b.mode, b.location = WATCHER_MODE, { x = tick % 2 * 10 }
+        b:Action_MoveToLocation(w:GetLocation())
+        assert(not c.RecoverStalledInteraction(b))
+    end
+    assert(#b.orders == 100 and not b.watcherCaptureDisabled)
+end)
+
+test('native mode selection uses the new zero-desire override instead of its Watcher fallback', function()
+    local _, b, w = reset()
+    b.ability = nil
+    w.modifiers = { modifier_watcher_state = true }
+    local watcher = loadMode('bots/mode_watcher_generic.lua')
+    local outpost = loadMode('bots/mode_outpost_generic.lua')
+    local nativeCalls, farmCalls = 0, 0
+    -- Match mode-script dispatch: missing callbacks use native behavior;
+    -- explicitly returning zero opts the mode out of selection.
+    local function choose(watcherOverride)
+        local desire = 0.8
+        if watcherOverride ~= nil and rawget(watcherOverride, 'GetDesire') ~= nil then
+            desire = watcherOverride.GetDesire()
+        end
+        assert(outpost.GetDesire() == 0)
+        if desire > 0.25 then
+            nativeCalls = nativeCalls + 1
+            b:Action_MoveToLocation(w:GetLocation())
+        else
+            b.mode = BOT_MODE_FARM
+            farmCalls = farmCalls + 1
+        end
+    end
+    for tick = 1, 100 do scene.time = 30 + tick; choose(watcher) end
+    assert(nativeCalls == 0 and farmCalls == 100 and #b.orders == 0)
+    choose(nil)
+    assert(nativeCalls == 1, 'reproduction must detect a missing mode override')
+end)
+
+test('Watcher mode callbacks survive loading before a hero is available or alive', function()
+    local _, b = reset()
+    scene.bot = nil
+    local mode = loadMode('bots/mode_watcher_generic.lua')
+    assert(rawget(mode, 'GetDesire') ~= nil and rawget(mode, 'Think') ~= nil and rawget(mode, 'OnEnd') ~= nil)
+    assert(mode.GetDesire() == 0)
+    mode.Think(); mode.OnEnd()
+    scene.bot = b; b.alive = false
+    assert(mode.GetDesire() == 0)
+    b.alive = true
+    assert(mode.GetDesire() > 0)
+end)
+
+test('current unified Watcher state cannot be mistaken for a capturable or enemy-owned Watcher', function()
+    local c, b, w = reset()
+    for _, flags in ipairs({
+        { modifier_watcher_state = true },
+        { modifier_watcher_state = true, modifier_lamp_ready = true },
+        { modifier_watcher_state = true, modifier_lamp_on = true },
+    }) do
+        w.modifiers, w.team = flags, 3
+        scene.time = scene.time + 1
+        assert(c.GetDesire(b) == 0)
+        c.Think(b)
+        assert(#b.orders == 0)
+    end
+end)
+
+test('Outpost mode no longer runs a second competing Watcher controller', function()
+    local _, b = reset()
+    local outpost = loadMode('bots/mode_outpost_generic.lua')
+    assert(outpost.GetDesire() == 0) -- tier-2 standing, even with a usable lamp ability.
+    outpost.OnStart(); outpost.Think(); outpost.OnEnd()
+    assert(#b.orders == 0)
+end)
+
+test('actual Outpost capture remains available after an enemy tier-2 falls', function()
+    local _, b = reset()
+    local outpost = unit('#DOTA_OutpostName_North', 100, {}, 3)
+    function outpost:IsInvulnerable() return false end
+    scene.tier2Down, scene.units = true, { outpost }
+    local capture = { GetName = function() return 'ability_capture' end }
+    function b:GetAbilityByName(name) if name == 'ability_capture' then return capture end end
+    local mode = loadMode('bots/mode_outpost_generic.lua')
+    assert(mode.GetDesire() > 0)
+    mode.Think()
+    assert(#b.orders == 1 and b.orders[1].kind == 'ability'
+        and b.orders[1].ability == capture and b.orders[1].target == outpost)
 end)
 
 test('shared idle check recovers a busy Watcher from another mode', function()

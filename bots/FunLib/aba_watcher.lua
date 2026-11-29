@@ -34,6 +34,10 @@ end
 local function CanInteract(bot, unit)
     if not IsWatcher(unit) or unit:HasModifier('modifier_lamp_off') then return false end
     if unit:GetTeam() == bot:GetTeam() then return false end
+    -- Current builds expose modifier_watcher_state instead of lamp_ready/on/off.
+    -- Its presence alone says neither "ready" nor who controls the Watcher.
+    -- Do not guess its state or cast repeatedly at an unavailable objective.
+    if unit:HasModifier('modifier_watcher_state') then return false end
     -- GetTeam() can stay neutral on active Watchers. Never sabotage an unknown owner.
     if unit:HasModifier('modifier_lamp_on') then
         return unit:GetTeam() == GetOpposingTeam()

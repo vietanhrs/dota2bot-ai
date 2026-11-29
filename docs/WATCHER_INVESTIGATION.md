@@ -16,7 +16,76 @@ Gameplay code was left unchanged during the original investigation. The
 follow-up implementation below adds bounded interactions; it does not establish
 which order caused the originally reported stall.
 
-## Current behavior after the in-game failure report
+## Current findings after the second in-game failure report
+
+The reporter tested the timeout revision in another real game and still saw
+bots make small movements beside Watchers. Inspecting the **installed game**
+uncovered a missing behavior entry point that the earlier mocks did not cover.
+
+The installed `game/dota/steam.inf` reports server/client version **6997**,
+SourceRevision **11278692**, VersionDate **Nov 25 2026**. Read-only inspection of
+`game/dota/bin/linuxsteamrt64/libserver.so` found:
+
+- `CDOTA_BotMode_Watcher`, `CDOTA_BotMode_Watcher::Think` and
+  `dota_bot_mode_watcher.cpp`, separately from the Outpost mode.
+- Watcher mode's virtual mode-ID function returns **28**. This agrees with the
+  extracted [engine enum](https://github.com/SteamTracking/GameTracking-Dota2/blob/master/Protobufs/dota_shared_enums.proto):
+  `DOTA_BOT_MODE_OUTPOST = 26`, `DOTA_BOT_MODE_WATCHER = 28`.
+- The mode-script loader iterates **32** mode slots, formats
+  `mode_<mode>_<hero-or-generic>.lua`, and native Watcher behavior checks the
+  per-mode script callback before executing native code. Thus this mode has its
+  own script entry point; hooking Outpost mode does not intercept it.
+- `modifier_watcher_state` and `modifier_watcher_buff` are present; the old
+  `modifier_lamp_ready/on/off` strings are absent.
+
+The installed VPK's `scripts/npc/npc_abilities.txt` still defines
+`ability_lamp_use` as a hidden, channelled unit-target ability, with 200 cast
+range and 1-second channel time. `npc_units.txt` defines `npc_dota_lantern` as
+a neutral building. These definitions do not prove the ability handle or its
+usable target state is exposed through the Bot API.
+
+Before this change, **there was no `mode_watcher_generic.lua` in the project**.
+Both earlier fixes lived in `mode_outpost_generic.lua`. Their team-disable flag
+and timeouts could stop orders issued by our controller, but could not disable
+the separate native Watcher mode. The independent watchdog only identifies an
+active `ability_lamp_use`; movement-only retries have no such active ability.
+This is a confirmed coverage defect and explains a path by which the symptom
+can survive all previous fixes. The exact mode/action in the reporter's match
+has not been recorded, so it remains an inference that every reported instance
+uses this path rather than nearby Wisdom/Tormentor logic.
+
+The correction:
+
+1. Add **`bots/mode_watcher_generic.lua`**, with defined `GetDesire`, `Think`,
+   `OnStart` and `OnEnd` callbacks. It delegates to the bounded controller and
+   explicitly returns zero desire when interaction is unsupported. Callbacks
+   remain defined if the file loads before the hero is alive/available.
+2. Remove the Watcher controller from Outpost mode, avoiding two independent
+   controllers for one objective. Regular Outpost capture is preserved.
+3. Reject the unified `modifier_watcher_state` representation. Its presence
+   alone cannot identify readiness or ownership; no stack-number assumptions
+   or attack fallback are introduced. On the inspected build, automatic
+   Watcher capture is therefore skipped, rather than promised to work.
+4. Retain the earlier bounded legacy route and busy-channel watchdog for
+   engines exposing usable legacy state/ability handles.
+
+**27 Watcher regression checks pass under Lua 5.1.5.** New checks demonstrate
+that an Outpost-only override can coexist with 100 movement-only native-mode
+retries while the old watchdog does nothing; with the new Watcher callback,
+100 mock selection cycles choose the next eligible behavior instead. This is a
+mode-dispatch simulation, not a real-engine capture reproduction. Other new
+checks cover early/dead hero loading, unified state rejection, preventing two
+controllers, and preserving actual Outpost capture after a tier-2 falls.
+
+The existing Dota `vscripts/bots` symlink exposes the new file directly. Start
+a **fresh lobby/match**: editing a checkout during an already running match
+does not cause the engine to discover a previously missing mode script.
+In-game verification should record `-dumpbots` output for an affected hero:
+Watcher mode is 28, Outpost is 26, and Wisdom Shrine is 29. This distinguishes
+native Watcher retries from other nearby objectives. No current live match
+was modified or controlled during this investigation.
+
+## Previous timeout revision (`6e07555`)
 
 The first implementation (`4765b5f`) was tested in a real game by the reporter:
 bots still failed to capture Watchers and wasted time. The game installation's
@@ -28,7 +97,7 @@ also refused to stop that order. The original 45-second cooldown was per bot/uni
 handle, allowing repeated failed attempts across the team. This revision
 addresses those paths; it has not yet been tested in another live match.
 
-`bots/FunLib/aba_watcher.lua` now handles Watchers through the existing
+At that revision, `bots/FunLib/aba_watcher.lua` handled Watchers through the existing
 `mode_outpost_generic.lua`, before the Outpost tier-2 prerequisite:
 
 - Require an exposed, castable `ability_lamp_use` with a positive usable range.
@@ -68,7 +137,7 @@ preservation. The 100-second reproduction now returns desire 0 and issues a stop
 order. Lua syntax checks also apply to the modified gameplay files.
 No TypeScript-generated Lua was changed.
 
-A fresh in-game custom lobby remains necessary to validate this revision. The
+A fresh in-game custom lobby was necessary to validate that revision. The
 code does not assume that an exposed hidden ability is usable by bots, and does
 not claim to repair an unavailable engine interaction. It stops further
 automatic attempts after a failure and bounds the busy-state hang.
