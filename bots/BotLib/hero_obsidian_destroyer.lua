@@ -2,6 +2,7 @@ local X = {}
 local bot = GetBot()
 
 local J = require( GetScriptDirectory()..'/FunLib/jmz_func' )
+local AstralFollowUp = require( GetScriptDirectory()..'/FunLib/aba_od_astral' )
 local Minion = dofile( GetScriptDirectory()..'/FunLib/aba_minion' )
 local sTalentList = J.Skill.GetTalentList( bot )
 local sAbilityList = J.Skill.GetAbilityList( bot )
@@ -92,7 +93,25 @@ local SanitysEclipseDesire, SanitysEclipseLocation
 local ObjurgationDesire
 
 function X.SkillsComplement()
-    if J.CanNotUseAbility(bot) then return end
+    if J.CanNotUseAction(bot) then return end
+
+    local followUpAction, followUpTarget = AstralFollowUp.Consider(bot)
+    -- Preserve the defensive barrier before taking the escape route.
+    if not J.CanNotUseAbility(bot) then
+        ObjurgationDesire = X.ConsiderObjurgation()
+        if ObjurgationDesire > 0 then
+            bot:Action_UseAbility(Objurgation)
+            return
+        end
+    end
+    if followUpAction == 'retreat' then
+        AstralFollowUp.Execute(bot, followUpAction, followUpTarget)
+        return
+    end
+    if J.CanNotUseAbility(bot) then
+        AstralFollowUp.Execute(bot, followUpAction, followUpTarget)
+        return
+    end
 
 	if ArcaneOrb:IsTrained()
 	and ArcaneOrb:GetAutoCastState( ) == false
@@ -100,13 +119,6 @@ function X.SkillsComplement()
 	then
 		ArcaneOrb:ToggleAutoCast()
 	end
-
-    ObjurgationDesire = X.ConsiderObjurgation()
-    if ObjurgationDesire > 0
-    then
-        bot:Action_UseAbility(Objurgation)
-        return
-    end
 
     SanitysEclipseDesire, SanitysEclipseLocation = X.ConsiderSanitysEclipse()
     if SanitysEclipseDesire > 0
@@ -118,6 +130,7 @@ function X.SkillsComplement()
     AstralImprisonmentDesire, AstralImprisonmentTarget = X.ConsiderAstralImprisonment()
     if AstralImprisonmentDesire > 0
     then
+        AstralFollowUp.OnCast(bot, AstralImprisonmentTarget, AstralImprisonment)
         bot:Action_UseAbilityOnEntity(AstralImprisonment, AstralImprisonmentTarget)
         return
     end
@@ -128,6 +141,8 @@ function X.SkillsComplement()
         bot:Action_UseAbilityOnEntity(ArcaneOrb, ArcaneOrbTarget)
         return
     end
+
+    AstralFollowUp.Execute(bot, followUpAction, followUpTarget)
 end
 
 function X.ConsiderArcaneOrb()

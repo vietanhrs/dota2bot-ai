@@ -11,6 +11,7 @@ local J = require( GetScriptDirectory()..'/FunLib/jmz_func' )
 local Utils = require( GetScriptDirectory()..'/FunLib/utils' )
 local BotBuild = dofile( GetScriptDirectory().."/BotLib/"..string.gsub( botName, "npc_dota_", "" ) )
 local Localization = require( GetScriptDirectory()..'/FunLib/localization' )
+local EventChat = require(GetScriptDirectory()..'/FunLib/aba_chat_events')
 local Customize = require(GetScriptDirectory()..'/Customize/general')
 Customize.ThinkLess = Customize.Enable and Customize.ThinkLess or 1
 if GAMEMODE_TURBO == nil then GAMEMODE_TURBO = 23 end
@@ -429,7 +430,7 @@ function X.SetTalkMessage()
 		end
 	end
 
-	if J.Customize.Allow_Trash_Talk then
+	if J.Customize.Allow_Trash_Talk and not EventChat.IsEnabled() then
 		--一血
 		if DotaTime() < 600
 			and bot:IsAlive()
@@ -518,6 +519,8 @@ function X.SetReplyHumanTime( tChat )
 		end
 		return
 	end
+
+	if J.Role.IsAllyMemberID(nChatID) and EventChat.OnHumanChat(tChat) then return end
 
 	if sChatString ~= "-都来守家" or J.Role.IsAllyMemberID( nChatID )
 	then
@@ -8408,6 +8411,7 @@ function CourierUsageThink()
 	if bot.lastCourierFrameProcessTime == nil then bot.lastCourierFrameProcessTime = DotaTime() end
 	if DotaTime() > 30 and (DotaTime() - bot.lastCourierFrameProcessTime < 0.5) then return end
 	bot.lastCourierFrameProcessTime = DotaTime()
+	EventChat.Think(bot)
 	if not bot:IsIllusion() then CourierUsageComplement() end
 end
 

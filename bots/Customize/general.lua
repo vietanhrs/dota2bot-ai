@@ -84,6 +84,17 @@ Customize.Allow_AI_GPT_Response = true
 -- 1 => no trash talks from ally bots, no taunt from enemy after it gets a kill. 2 => ally bots also trash talk to you, allow taunt from enemy after it gets a kill.
 Customize.Trash_Talk_Level = 1
 
+-- Friendly reactions to memorable actions, independent of trash talk / GPT.
+-- English and Vietnamese each have 1,200 composed dialogue variants.
+Customize.Event_Chat = {
+    Enable = true,
+    Chance = 60,          -- percent of eligible events that get a reaction
+    BotCooldown = 24,     -- minimum seconds between reactions from one bot
+    TeamCooldown = 7,     -- minimum seconds between allied bots' reactions
+    EventCooldown = 45,   -- minimum seconds before repeating an event category
+    AllChat = false,      -- team chat by default; true makes reactions public
+}
+
 -- To set the names for the Radiant bots. Don't need to provide a value for all 5 bots, missing names will have a Random value.
 Customize.Radiant_Names = {
     'Random',

@@ -1,5 +1,6 @@
 local X = {}
 local J = require(GetScriptDirectory()..'/FunLib/jmz_func')
+local EventChat = require(GetScriptDirectory() .. '/FunLib/aba_chat_events')
 local Customize = require(GetScriptDirectory()..'/Customize/general')
 Customize.ThinkLess = Customize.Enable and Customize.ThinkLess or 1
 
@@ -392,6 +393,7 @@ function Think()
 				bot:Action_MoveToLocation(vRuneLocation)
 				return
 			else
+				EventChat.TrackRuneAttempt(bot, rune.location)
 				bot:Action_PickUpRune(rune.location)
 				return
 			end

@@ -189,6 +189,15 @@ Takes `sAbilityList` + `nAbilityBuildList` (the `{1,2,1,...}` array) and produce
 - `FunLib/spell_prob_list.lua` -- Probability weights for ability casting decisions.
 - `FunLib/rubick_hero/[hero].lua` -- Rubick spell-steal logic per hero. Must be updated if ability names change.
 
+Outworld Destroyer's enemy Astral follow-up is handled by the hand-written
+`FunLib/aba_od_astral.lua`, called from `BotLib/hero_obsidian_destroyer.lua`.
+It tracks the prison using its runtime duration and cached cast location when
+the target is hidden. Danger takes priority, lane last-hits and other targets
+remain available, and combat spacing uses OD's current attack range. It releases
+stale chase orders without queuing a wait or forcing a behavior-mode desire.
+Run `lua tests/od_astral_follow_up_test.lua` for the mocked regression checks;
+native mode interaction and actual movement still require in-game verification.
+
 ---
 
 ## 5. Item System
@@ -363,6 +372,19 @@ and `!speak vi` commands select Vietnamese during hero selection and gameplay.
 FretBots uses the same catalog for language selection and player-facing notices.
 `typescript/bots/Customize/general.ts` re-exports the hand-written Lua settings;
 it does not generate `bots/Customize/general.lua`.
+
+Friendly event dialogue is implemented in the hand-written
+`FunLib/aba_chat_events.lua` and `FunLib/aba_chat_dialogue.lua`. The observer runs
+every 0.5 seconds from `CourierUsageThink`, including while dead; regular rune
+pickup attempts are recorded by `mode_rune_generic.lua`. English and Vietnamese
+each have 1,200 composed variants (12 categories, 20 cores and 5 follow-ups).
+`Customize.Event_Chat` controls probability, bot/team/category cooldowns and
+team versus public chat independently of trash talk and GPT. The original
+kill/death taunts are used only when event dialogue is disabled. The existing
+human chat callback also routes recent support-related thanks to the helper.
+See [BOT_CHAT.md](BOT_CHAT.md) for event attribution, settings, limitations and
+the in-game verification checklist. Run `lua tests/chat_events_test.lua` for
+the mocked observer and integration tests.
 
 ### General Settings (`Customize/general.lua`)
 ```lua
