@@ -16,26 +16,43 @@ Gameplay code was left unchanged during the original investigation. The
 follow-up implementation below adds bounded interactions; it does not establish
 which order caused the originally reported stall.
 
-## Implemented follow-up
+## Current behavior after the in-game failure report
+
+The first implementation (`4765b5f`) was tested in a real game by the reporter:
+bots still failed to capture Watchers and wasted time. The game installation's
+`vscripts/bots` symlink was checked and points to this checkout.
+
+A local reproduction demonstrated a timeout hole: keeping `ability_lamp_use`
+flagged as channeling retained desire 0.7 even after 100 seconds. Mode cleanup
+also refused to stop that order. The original 45-second cooldown was per bot/unit
+handle, allowing repeated failed attempts across the team. This revision
+addresses those paths; it has not yet been tested in another live match.
 
 `bots/FunLib/aba_watcher.lua` now handles Watchers through the existing
 `mode_outpost_generic.lua`, before the Outpost tier-2 prerequisite:
 
-- Discover visible `npc_dota_lantern` buildings within 600 units, without combat
-  validity filters that exclude invulnerable buildings.
+- Require an exposed, castable `ability_lamp_use` with a positive usable range.
+  A missing handle produces no approach, attack, or capture order.
+- Only test an unverified interaction on an already-in-range Watcher. Approaches
+  within 600 units become eligible only after a bot has observed both a channel
+  and the expected Watcher state change in this match.
 - Capture Watchers with `modifier_lamp_ready`. Skip disabled Watchers and active
   Watchers with unobservable ownership. An active Watcher is eligible for
   disabling only when the API explicitly reports the opposing team as its owner.
-- Resolve `ability_lamp_use` at action time and use its current cast range. If
-  the handle is absent or uncastable, try one engine attack interaction order.
-  If an ability order fails to start a channel, try that fallback once after
-  0.75 seconds. Neither interaction order is spammed every frame.
-- Limit the approach to six seconds and interaction attempts to three seconds.
-  Drop desire, clear the controller's order, and skip failed targets for
-  45 seconds. Timers start when the mode actually acts, not when desires are
-  evaluated. An observed interrupted channel is released with a short cooldown.
-- Preserve real channels, yield to combat and important objectives, and share
-  a temporary claim with allied bots to avoid duplicate attempts.
+- Resolve the ability at action time and use its current cast range. Issue one
+  ability order. The unverified attack-order fallback has been removed.
+- A cast that has not started a recognizable channel is abandoned after
+  1.5 seconds. Watcher interactions, including reported channel/casting/using
+  states, have a hard three-second limit. Verified approaches have a four-second
+  limit. Timers start when the mode acts, not while evaluating desire.
+- After a failure, disable automatic Watcher capture for the team for the rest
+  of the match. Share that result so other bots, new controller instances, and
+  fresh Watcher handles do not restart the retry loop.
+- The shared idle check runs `RecoverStalledInteraction` even if the objective
+  mode has ended. This can stop a Watcher cast started outside this controller.
+  Identified long hero/item channels, such as Black Hole and TP, are preserved.
+- Yield to combat and important objectives, and recheck allied claims before
+  issuing an order to avoid simultaneous duplicate attempts.
 
 Run the regression checks with:
 
@@ -43,17 +60,18 @@ Run the regression checks with:
 lua tests/watcher_interaction_test.lua
 ```
 
-All 17 checks passed under Lua 5.1.5 and the locally installed Lua 5.5. The
-checks record orders with a mocked engine and include the actual objective
-mode entry point. They cover hidden/missing abilities, failed commands, approach
-timeouts, state changes, channel preservation, team claims, and capture before
-any tier-2 tower falls. Lua syntax checks also apply to both gameplay files.
+All 21 revised checks passed under Lua 5.1.5. They record orders with a mocked
+engine and include the actual objective-mode entry point and shared idle-check
+function. They cover rejected orders, stuck channels, mode changes, cross-bot
+failure propagation, fresh handles, confirmed captures, and unrelated spell
+preservation. The 100-second reproduction now returns desire 0 and issues a stop
+order. Lua syntax checks also apply to the modified gameplay files.
 No TypeScript-generated Lua was changed.
 
-An in-game custom lobby remains necessary to verify that the current Bot API
-accepts one of the interaction routes. When both are rejected, the controller
-abandons the target instead of waiting indefinitely. The general idle detector
-was not broadened: the new objective controller owns its own failure deadlines.
+A fresh in-game custom lobby remains necessary to validate this revision. The
+code does not assume that an exposed hidden ability is usable by bots, and does
+not claim to repair an unavailable engine interaction. It stops further
+automatic attempts after a failure and bounds the busy-state hang.
 
 ## Project orientation
 

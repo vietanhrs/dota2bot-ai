@@ -329,8 +329,10 @@ Located in `mode_*_generic.lua` files:
 `mode_outpost_generic.lua` also delegates nearby vision Watcher interactions to
 `FunLib/aba_watcher.lua` (hand-written Lua, no TypeScript counterpart). Watchers
 use `ability_lamp_use` and are available independently of the Outpost tier-2
-prerequisite. The controller bounds approaches and interaction attempts, skips
-failed targets temporarily, and preserves active channels. The older
+prerequisite. Unverified interaction routes are tested only within cast range,
+with no attack-order fallback. Failed interactions disable capture for the team
+for the match; a shared idle watchdog also limits stuck Watcher channels across
+mode changes. Approaches are allowed only after a confirmed capture. The older
 `aba_site` helpers named `WatchTower` still refer to Outposts, including teleport
 destinations; do not repurpose them for vision Watchers. See
 [WATCHER_INVESTIGATION.md](WATCHER_INVESTIGATION.md) for behavior and validation.

@@ -1,24 +1,29 @@
 local X = {}
 local J = require(GetScriptDirectory()..'/FunLib/jmz_func')
 
--- Watchers are invulnerable buildings, not combat targets or Outposts.
--- GetTeam() can stay neutral even while a Watcher is active: use its modifiers
--- and never disable an active Watcher whose owner cannot be identified.
+-- A hidden ability handle does not prove that the engine accepts bot orders.
 local SEARCH_RANGE = 600
-local APPROACH_TIMEOUT = 6
-local ORDER_GRACE = 0.75
+local APPROACH_TIMEOUT = 4
+local START_TIMEOUT = 1.5
 local INTERACTION_TIMEOUT = 3
-local RETRY_DELAY = 45
 local DESIRE = BOT_MODE_DESIRE_HIGH
-
 local target = nil
+local targetWasActive = false
 local startedAt = nil
 local orderedAt = nil
-local fallbackAt = nil
 local sawChannel = false
 local ownsOrder = false
+local stopFailedOrder = false
 local nextScanAt = -math.huge
-local ignoredUntil = {}
+
+local function ActiveAbilityName(bot)
+    local ability = bot:GetCurrentActiveAbility()
+    return ability ~= nil and ability:GetName() or nil
+end
+
+local function IsWatcherChannel(bot)
+    return bot:IsChanneling() and ActiveAbilityName(bot) == 'ability_lamp_use'
+end
 
 local function IsWatcher(unit)
     return unit ~= nil and not unit:IsNull()
@@ -29,37 +34,98 @@ end
 local function CanInteract(bot, unit)
     if not IsWatcher(unit) or unit:HasModifier('modifier_lamp_off') then return false end
     if unit:GetTeam() == bot:GetTeam() then return false end
+    -- GetTeam() can stay neutral on active Watchers. Never sabotage an unknown owner.
     if unit:HasModifier('modifier_lamp_on') then
         return unit:GetTeam() == GetOpposingTeam()
     end
     return unit:HasModifier('modifier_lamp_ready')
 end
 
-local function IsWatcherChannel(bot)
-    local ability = bot:GetCurrentActiveAbility()
-    return bot:IsChanneling() and ability ~= nil
-        and ability:GetName() == 'ability_lamp_use'
+local function TeamHasFlag(bot, flag)
+    if bot[flag] then return true end
+    for i = 1, #GetTeamPlayers(bot:GetTeam()) do
+        local ally = GetTeamMember(i)
+        if ally ~= nil and not ally:IsNull() and ally[flag] then
+            bot[flag] = true
+            return true
+        end
+    end
+    return false
 end
 
-local function Release(bot, delay)
-    if target ~= nil then ignoredUntil[target] = DotaTime() + delay end
+local function Release(bot)
     bot.watcherTarget = nil
     bot.watcherTargetUntil = nil
     target = nil
     startedAt = nil
     orderedAt = nil
-    fallbackAt = nil
     sawChannel = false
 end
 
+local function Fail(bot)
+    -- No per-bot/handle retry loop: a failed route stays off for this team for
+    -- the match. A new match can test the engine again.
+    bot.watcherCaptureDisabled = true
+    stopFailedOrder = true
+    Release(bot)
+end
+
 local function ClearOwnOrder(bot)
-    if ownsOrder and not bot:IsChanneling()
-        and not bot:IsCastingAbility() and not bot:IsUsingAbility()
-    then
-        -- Stop the ineffective current order as well as clearing queued work.
-        bot:Action_ClearActions(true)
+    if ownsOrder then
+        local activeName = ActiveAbilityName(bot)
+        local busy = bot:IsChanneling() or bot:IsCastingAbility() or bot:IsUsingAbility()
+        local unrelatedSpell = busy and activeName ~= nil and activeName ~= 'ability_lamp_use'
+        if not unrelatedSpell and (not busy or stopFailedOrder) then
+            bot:Action_ClearActions(true)
+            bot.watcherInteractionDeadline = nil
+        end
     end
     ownsOrder = false
+    stopFailedOrder = false
+end
+
+-- Called by the shared idle check even after the objective mode has ended.
+-- Only interrupt the Watcher ability, never a long hero/item channel.
+function X.RecoverStalledInteraction(bot)
+    if not bot:IsAlive() then
+        bot.watcherInteractionDeadline = nil
+        return false
+    end
+    local busy = bot:IsChanneling() or bot:IsCastingAbility() or bot:IsUsingAbility()
+    if not busy or ActiveAbilityName(bot) ~= 'ability_lamp_use' then
+        bot.watcherInteractionDeadline = nil
+        return false
+    end
+    if bot.watcherInteractionDeadline == nil then
+        bot.watcherInteractionDeadline = DotaTime() + INTERACTION_TIMEOUT
+    end
+    if DotaTime() >= bot.watcherInteractionDeadline then
+        bot.watcherCaptureDisabled = true
+        bot.watcherInteractionDeadline = nil
+        bot.watcherTarget = nil
+        bot.watcherTargetUntil = nil
+        bot:Action_ClearActions(true)
+        return true
+    end
+    return false
+end
+
+local function UpdateAttempt(bot)
+    if orderedAt == nil then return false end
+    if IsWatcherChannel(bot) then sawChannel = true end
+    local succeeded = sawChannel and IsWatcher(target)
+        and target:HasModifier(targetWasActive and 'modifier_lamp_off' or 'modifier_lamp_on')
+    if succeeded then
+        bot.watcherCaptureVerified = true
+        Release(bot)
+        return true
+    end
+    local elapsed = DotaTime() - orderedAt
+    if elapsed >= INTERACTION_TIMEOUT or (not sawChannel and elapsed >= START_TIMEOUT) then
+        Fail(bot)
+        return true
+    end
+    return false
 end
 
 local function IsSafe(bot)
@@ -74,7 +140,6 @@ local function IsSafe(bot)
     then
         return false
     end
-
     local mode = bot:GetActiveMode()
     return mode ~= BOT_MODE_RUNE and mode ~= BOT_MODE_WARD
         and mode ~= BOT_MODE_SECRET_SHOP and mode ~= BOT_MODE_DEFEND_ALLY
@@ -99,116 +164,110 @@ local function IsSafeTarget(unit)
         and #J.GetLastSeenEnemiesNearLoc(unit:GetLocation(), 1200) == 0
 end
 
-function X.GetDesire(bot)
-    -- Keep our channel selected; generic action guards also preserve it in Think.
-    if target ~= nil and IsWatcherChannel(bot) then
-        sawChannel = true
-        return DESIRE
-    end
+local function GetCaptureAbility(bot)
+    local ability = bot:GetAbilityByName('ability_lamp_use')
+    if ability == nil or not ability:IsFullyCastable() or ability:GetCastRange() <= 25 then return nil end
+    return ability
+end
 
-    if not IsSafe(bot) then
-        Release(bot, 5)
+function X.GetDesire(bot)
+    if X.RecoverStalledInteraction(bot) then
+        ownsOrder = false -- The watchdog already stopped the failed order.
+        Release(bot)
         return BOT_MODE_DESIRE_NONE
     end
-
+    if UpdateAttempt(bot) then return BOT_MODE_DESIRE_NONE end
+    if TeamHasFlag(bot, 'watcherCaptureDisabled') then
+        Release(bot)
+        return BOT_MODE_DESIRE_NONE
+    end
+    if target ~= nil and orderedAt ~= nil and IsWatcherChannel(bot) then return DESIRE end
+    if not IsSafe(bot) then
+        Release(bot)
+        return BOT_MODE_DESIRE_NONE
+    end
     if target ~= nil then
-        if sawChannel or not CanInteract(bot, target)
-            or GetUnitToUnitDistance(bot, target) > SEARCH_RANGE
+        if orderedAt ~= nil then return DESIRE end
+        if not CanInteract(bot, target) or GetUnitToUnitDistance(bot, target) > SEARCH_RANGE
             or IsClaimed(bot, target) or not IsSafeTarget(target)
         then
-            Release(bot, 5)
+            Release(bot)
             return BOT_MODE_DESIRE_NONE
         end
-
-        local timedOut = orderedAt ~= nil and DotaTime() - orderedAt >= INTERACTION_TIMEOUT
-            or orderedAt == nil and startedAt ~= nil and DotaTime() - startedAt >= APPROACH_TIMEOUT
-        if timedOut then
-            Release(bot, RETRY_DELAY)
+        if startedAt ~= nil and DotaTime() - startedAt >= APPROACH_TIMEOUT then
+            Fail(bot)
             return BOT_MODE_DESIRE_NONE
         end
         return DESIRE
     end
-
     if J.CanNotUseAction(bot) or DotaTime() < nextScanAt then return BOT_MODE_DESIRE_NONE end
     nextScanAt = DotaTime() + 1
+    local ability = GetCaptureAbility(bot)
+    if ability == nil then return BOT_MODE_DESIRE_NONE end
 
-    local closestDistance = SEARCH_RANGE
+    -- An unverified route is only tested on an already-in-range Watcher.
+    -- Do not walk over just to test an unsupported interaction.
+    local closestDistance = TeamHasFlag(bot, 'watcherCaptureVerified') and SEARCH_RANGE
+        or math.min(SEARCH_RANGE, ability:GetCastRange() - 25)
     for _, unit in pairs(GetUnitList(UNIT_LIST_ALL)) do
-        -- Do not use J.IsValid/J.CanBeAttacked: they exclude these buildings.
-        if CanInteract(bot, unit) and (ignoredUntil[unit] or -math.huge) <= DotaTime() then
+        if CanInteract(bot, unit) then
             local distance = GetUnitToUnitDistance(bot, unit)
             if distance <= closestDistance and not IsClaimed(bot, unit) and IsSafeTarget(unit) then
                 target = unit
+                targetWasActive = unit:HasModifier('modifier_lamp_on')
                 closestDistance = distance
             end
         end
     end
-
     return target ~= nil and DESIRE or BOT_MODE_DESIRE_NONE
 end
 
 function X.Think(bot)
-    if target == nil then
+    if X.RecoverStalledInteraction(bot) then
+        ownsOrder = false
+        Release(bot)
+        return
+    end
+    if UpdateAttempt(bot) then ClearOwnOrder(bot); return end
+    if TeamHasFlag(bot, 'watcherCaptureDisabled') then Release(bot); ClearOwnOrder(bot); return end
+    if target == nil then ClearOwnOrder(bot); return end
+    if startedAt ~= nil and orderedAt == nil and DotaTime() - startedAt >= APPROACH_TIMEOUT then
+        Fail(bot)
         ClearOwnOrder(bot)
         return
     end
     if J.CanNotUseAction(bot) then return end
-
-    -- Desires may be evaluated without this mode running. Start deadlines and
-    -- claim the objective only once this bot actually takes an action for it.
+    if orderedAt ~= nil then return end
+    if not CanInteract(bot, target) or IsClaimed(bot, target)
+        or not IsSafe(bot) or not IsSafeTarget(target)
+    then
+        Release(bot)
+        ClearOwnOrder(bot)
+        return
+    end
+    local ability = GetCaptureAbility(bot)
+    if ability == nil then Release(bot); ClearOwnOrder(bot); return end
     if startedAt == nil then startedAt = DotaTime() end
     bot.watcherTarget = target
     bot.watcherTargetUntil = DotaTime() + APPROACH_TIMEOUT + INTERACTION_TIMEOUT
-
-    if not CanInteract(bot, target) or not IsSafe(bot) or not IsSafeTarget(target) then
-        Release(bot, 5)
-        ClearOwnOrder(bot)
-        return
-    end
-
-    if orderedAt ~= nil then
-        if DotaTime() - orderedAt >= INTERACTION_TIMEOUT then
-            Release(bot, RETRY_DELAY)
+    if GetUnitToUnitDistance(bot, target) > ability:GetCastRange() - 25 then
+        if not TeamHasFlag(bot, 'watcherCaptureVerified') then
+            Release(bot)
             ClearOwnOrder(bot)
-        elseif fallbackAt == nil and DotaTime() - orderedAt >= ORDER_GRACE then
-            -- An attack order is the engine's right-click interaction route.
-            -- Try it once if the hidden ability order did not start a channel.
-            bot:Action_AttackUnit(target, false)
-            fallbackAt = DotaTime()
-            ownsOrder = true
+            return
         end
-        return
-    end
-
-    if DotaTime() - startedAt >= APPROACH_TIMEOUT then
-        Release(bot, RETRY_DELAY)
-        ClearOwnOrder(bot)
-        return
-    end
-
-    -- Re-resolve the hidden ability rather than caching a missing handle at load.
-    local ability = bot:GetAbilityByName('ability_lamp_use')
-    local castRange = ability ~= nil and ability:GetCastRange() or 200
-    if castRange <= 0 then castRange = 200 end -- Current engine interaction range.
-    if GetUnitToUnitDistance(bot, target) > castRange - 25 then
         bot:Action_MoveToLocation(target:GetLocation())
-        ownsOrder = true
-        return
-    end
-
-    orderedAt = DotaTime()
-    if ability ~= nil and ability:IsFullyCastable() then
-        -- IsHidden() is expected for this engine-provided interaction ability.
-        bot:Action_UseAbilityOnEntity(ability, target)
     else
-        bot:Action_AttackUnit(target, false)
-        fallbackAt = DotaTime()
+        orderedAt = DotaTime()
+        bot.watcherInteractionDeadline = orderedAt + INTERACTION_TIMEOUT
+        bot:Action_UseAbilityOnEntity(ability, target)
     end
     ownsOrder = true
 end
 
 function X.OnEnd(bot)
-    Release(bot, 5)
+    -- Retain a running Watcher's deadline for the independent watchdog.
+    if orderedAt ~= nil and not IsWatcherChannel(bot) then Fail(bot) else Release(bot) end
     ClearOwnOrder(bot)
 end
 

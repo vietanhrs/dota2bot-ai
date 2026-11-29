@@ -6513,6 +6513,11 @@ function J.CheckBotIdleState()
 	local bot = GetBot()
 	if not bot:IsAlive() then return false end
 
+	-- Watcher casts can stay flagged as busy, bypassing ordinary idle checks.
+	-- Keep their deadline enforced even after the objective mode has ended.
+	local watcher = require(GetScriptDirectory()..'/FunLib/aba_watcher')
+	if watcher.RecoverStalledInteraction(bot) then return true end
+
 	local botName = bot:GetUnitName();
 	local botId = bot:GetPlayerID();
 	local botMode = bot:GetActiveMode();

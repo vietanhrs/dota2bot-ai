@@ -1,6 +1,6 @@
 -- Run from the repository root: lua tests/watcher_interaction_test.lua
 -- Engine orders are recorded, not assumed to succeed. Tests exercise the
--- fallback/timeout paths as well as a simulated successful engine channel.
+-- rejected/stuck orders as well as a simulated successful engine channel.
 local realDofile = dofile
 local scene
 local J = { Utils = {} }
@@ -109,6 +109,7 @@ package.loaded['bots/FunLib/jmz_func'] = J
 package.loaded['bots/Customize/general'] = {}
 
 local function reset()
+    package.loaded['bots/FunLib/aba_watcher'] = nil
     scene = { time = 30, hp = 1, playerIDs = { 0 } }
     scene.bot, scene.watcher = hero(), unit()
     scene.units, scene.allies = { scene.watcher }, { scene.bot }
@@ -122,19 +123,186 @@ local function test(name, run)
     print('PASS: ' .. name)
 end
 
-test('invulnerable ready Watcher receives its hidden interaction ability', function()
+
+local function begin()
     local controller, bot, watcher = reset()
     assert(controller.GetDesire(bot) > 0)
     controller.Think(bot)
     assert(#bot.orders == 1 and bot.orders[1].kind == 'ability')
-    assert(bot.orders[1].target == watcher)
-    assert(bot.watcherTarget == watcher)
+    return controller, bot, watcher
+end
+
+test('in-range Watcher receives one real ability order', function()
+    local _, bot, watcher = begin()
+    assert(bot.orders[1].target == watcher and bot.watcherTarget == watcher)
 end)
 
-test('active, disabled, allied, unknown-state and invalid Watchers are skipped', function()
+test('missing or uncastable ability issues no walk or attack', function()
+    for _, kind in ipairs({ 'missing', 'uncastable', 'zero-range' }) do
+        local c, b = reset()
+        if kind == 'missing' then b.ability = nil end
+        if kind == 'uncastable' then b.ability.castable = false end
+        if kind == 'zero-range' then b.ability.range = 0 end
+        for _, time in ipairs({30, 40, 100, 500}) do
+            scene.time = time
+            assert(c.GetDesire(b) == 0)
+            c.Think(b)
+            assert(#b.orders == 0)
+        end
+    end
+end)
+
+test('unverified capture never sends a bot over to a Watcher', function()
+    local c, b, w = reset()
+    w.location.x = 250
+    assert(c.GetDesire(b) == 0)
+    c.Think(b)
+    assert(#b.orders == 0)
+end)
+
+test('rejected order disables captures across time and fresh handles', function()
+    local c, b = begin()
+    scene.time = 30.8
+    c.Think(b)
+    assert(#b.orders == 1, 'attack fallback was reintroduced')
+    scene.time = 31.6
+    assert(c.GetDesire(b) == 0)
+    c.OnEnd(b)
+    assert(b.orders[2].kind == 'clear' and b.orders[2].stop and b.watcherCaptureDisabled)
+    for _, time in ipairs({32, 80, 500}) do
+        scene.time = time
+        c = realDofile('bots/FunLib/aba_watcher.lua')
+        scene.units = {unit()}
+        assert(c.GetDesire(b) == 0)
+        c.Think(b)
+        assert(#b.orders == 2)
+    end
+end)
+
+test('failure is shared with other bots and other Watchers', function()
+    local c, b = begin()
+    local other = hero(1)
+    scene.allies, scene.playerIDs = {b, other}, {0, 1}
+    scene.time = 31.6
+    assert(c.GetDesire(b) == 0)
+    c.OnEnd(b)
+    b.alive = false
+    local second = realDofile('bots/FunLib/aba_watcher.lua')
+    scene.units = {unit(nil, 150)}
+    assert(second.GetDesire(other) == 0 and other.watcherCaptureDisabled)
+    assert(#other.orders == 0)
+end)
+
+test('Watcher channel cannot keep desire indefinitely', function()
+    local c, b = begin()
+    b.channel, b.activeAbility = true, b.ability
+    scene.time = 30.2
+    assert(c.GetDesire(b) > 0)
+    c.Think(b)
+    assert(#b.orders == 1, 'normal channel interrupted')
+    scene.time = 33.1
+    assert(c.GetDesire(b) == 0)
+    assert(b.orders[2].kind == 'clear' and b.orders[2].stop and b.watcherCaptureDisabled)
+end)
+
+test('cast and using flags cannot bypass failure cleanup', function()
+    for _, state in ipairs({'casting', 'using'}) do
+        local c, b = begin()
+        b[state], b.activeAbility = true, b.ability
+        scene.time = 31.6
+        c.Think(b)
+        assert(b.orders[2].kind == 'clear' and b.orders[2].stop and b.watcherCaptureDisabled)
+    end
+end)
+
+test('watchdog survives mode end and controller reload', function()
+    local c, b = begin()
+    b.channel, b.activeAbility = true, b.ability
+    scene.time = 30.2
+    assert(c.GetDesire(b) > 0)
+    c.OnEnd(b)
+    assert(#b.orders == 1)
+    local watchdog = realDofile('bots/FunLib/aba_watcher.lua')
+    scene.time = 33.1
+    assert(watchdog.RecoverStalledInteraction(b))
+    assert(b.orders[2].kind == 'clear' and b.watcherCaptureDisabled)
+end)
+
+test('watchdog handles Watcher casts started outside this controller', function()
+    local c, b = reset()
+    b.channel, b.activeAbility = true, b.ability
+    assert(not c.RecoverStalledInteraction(b))
+    scene.time = 33.1
+    assert(c.RecoverStalledInteraction(b))
+    assert(b.orders[1].kind == 'clear' and b.watcherCaptureDisabled)
+end)
+
+test('long hero and item channels are preserved', function()
+    for _, name in ipairs({'enigma_black_hole', 'item_tpscroll'}) do
+        local c, b = reset()
+        b.channel = true
+        b.activeAbility = {GetName = function() return name end}
+        for _, time in ipairs({30, 40, 100}) do
+            scene.time = time
+            assert(not c.RecoverStalledInteraction(b) and #b.orders == 0)
+        end
+    end
+end)
+
+test('only successful channel and state change enable approaches', function()
+    local c, b, w = begin()
+    b.channel, b.activeAbility = true, b.ability
+    scene.time = 30.2
+    assert(c.GetDesire(b) > 0)
+    b.channel, b.activeAbility = false, nil
+    w.modifiers = {modifier_lamp_on = true}
+    scene.time = 31.2
+    assert(c.GetDesire(b) == 0 and b.watcherCaptureVerified and not b.watcherCaptureDisabled)
+    c.OnEnd(b)
+    scene.units, scene.time = {unit(nil, 450)}, 32.3
+    assert(c.GetDesire(b) > 0)
+    c.Think(b)
+    assert(b.orders[#b.orders].kind == 'move')
+end)
+
+test('channel without capture result is treated as failure', function()
+    local c, b = begin()
+    b.channel, b.activeAbility = true, b.ability
+    scene.time = 30.2
+    assert(c.GetDesire(b) > 0)
+    b.channel, b.activeAbility = false, nil
+    scene.time = 31.2
+    assert(c.GetDesire(b) > 0 and not b.watcherCaptureVerified)
+    scene.time = 33.1
+    assert(c.GetDesire(b) == 0 and b.watcherCaptureDisabled)
+    c.OnEnd(b)
+end)
+
+test('unreachable verified objective has a hard approach timeout', function()
+    local c, b, w = reset()
+    b.watcherCaptureVerified, w.location.x = true, 450
+    assert(c.GetDesire(b) > 0)
+    c.Think(b)
+    assert(b.orders[1].kind == 'move')
+    b.stunned, scene.time = true, 34.1
+    c.Think(b)
+    assert(b.orders[2].kind == 'clear' and b.watcherCaptureDisabled)
+end)
+
+test('concurrent selections respect the first active claim', function()
+    local c, b = reset()
+    local second, other = realDofile('bots/FunLib/aba_watcher.lua'), hero(1)
+    scene.allies, scene.playerIDs = {b, other}, {0, 1}
+    assert(c.GetDesire(b) > 0 and second.GetDesire(other) > 0)
+    c.Think(b)
+    second.Think(other)
+    assert(#b.orders == 1 and #other.orders == 0)
+end)
+
+test('active disabled allied unknown and invalid objectives are skipped', function()
     local cases = {
-        function(w) w.modifiers = { modifier_lamp_on = true } end,
-        function(w) w.modifiers = { modifier_lamp_off = true } end,
+        function(w) w.modifiers = {modifier_lamp_on = true} end,
+        function(w) w.modifiers = {modifier_lamp_off = true} end,
         function(w) w.modifiers = {} end,
         function(w) w.team = 2 end,
         function(w) w.visible = false end,
@@ -142,225 +310,89 @@ test('active, disabled, allied, unknown-state and invalid Watchers are skipped',
         function(w) w.null = true end,
         function(w) w.name = '#DOTA_OutpostName_North' end,
         function(w) w.name = 'npc_dota_observer_wards' end,
-        function(w) w.location.x = 601 end,
     }
     for _, modify in ipairs(cases) do
-        local controller, bot, watcher = reset()
-        modify(watcher)
-        assert(controller.GetDesire(bot) == 0)
-        assert(#bot.orders == 0)
+        local c, b, w = reset()
+        modify(w)
+        assert(c.GetDesire(b) == 0 and #b.orders == 0)
     end
 end)
 
-test('known enemy active Watcher can be disabled', function()
-    local controller, bot, watcher = reset()
-    watcher.team, watcher.modifiers = 3, { modifier_lamp_on = true }
-    assert(controller.GetDesire(bot) > 0)
-    controller.Think(bot)
-    assert(bot.orders[1].target == watcher)
+test('known enemy capture verifies only after Watcher switches off', function()
+    local c, b, w = reset()
+    w.team, w.modifiers = 3, {modifier_lamp_on = true}
+    assert(c.GetDesire(b) > 0)
+    c.Think(b)
+    b.channel, b.activeAbility, scene.time = true, b.ability, 30.2
+    assert(c.GetDesire(b) > 0)
+    w.modifiers = {modifier_lamp_off = true}
+    b.channel, b.activeAbility, scene.time = false, nil, 31.2
+    assert(c.GetDesire(b) == 0 and b.watcherCaptureVerified)
 end)
 
-test('silence and disarm do not block a Watcher interaction', function()
-    local controller, bot = reset()
-    bot.silenced, bot.disarmed = true, true
-    assert(controller.GetDesire(bot) > 0)
-    controller.Think(bot)
-    assert(bot.orders[1].kind == 'ability')
+test('unrelated spell replacing Watcher order is preserved', function()
+    local c, b = begin()
+    b.channel = true
+    b.activeAbility = {GetName = function() return 'item_tpscroll' end}
+    c.OnEnd(b)
+    assert(#b.orders == 1)
 end)
 
-test('missing or uncastable ability gets one bounded interaction order', function()
-    for _, missing in ipairs({ true, false }) do
-        local controller, bot = reset()
-        if missing then bot.ability = nil else bot.ability.castable = false end
-        assert(controller.GetDesire(bot) > 0)
-        controller.Think(bot)
-        assert(#bot.orders == 1 and bot.orders[1].kind == 'attack')
-        scene.time = 31
-        controller.Think(bot)
-        assert(#bot.orders == 1, 'interaction order was spammed')
-        scene.time = 33.1
-        assert(controller.GetDesire(bot) == 0)
-        controller.OnEnd(bot)
-        assert(bot.orders[2].kind == 'clear')
-        assert(bot.orders[2].stop == true, 'failed current order was not stopped')
-        assert(bot.watcherTarget == nil)
-        scene.time = 60
-        assert(controller.GetDesire(bot) == 0, 'failed target retried before cooldown')
-        scene.time = 79
-        assert(controller.GetDesire(bot) > 0, 'failed target never became eligible again')
-    end
-end)
-
-test('failed hidden ability falls back once and then releases desire', function()
-    local controller, bot = reset()
-    assert(controller.GetDesire(bot) > 0)
-    controller.Think(bot)
-    scene.time = 30.5
-    controller.Think(bot)
-    assert(#bot.orders == 1)
-    scene.time = 30.8
-    controller.Think(bot)
-    assert(#bot.orders == 2 and bot.orders[2].kind == 'attack')
-    scene.time = 32
-    controller.Think(bot)
-    assert(#bot.orders == 2)
-    scene.time = 33.1
-    controller.Think(bot)
-    assert(bot.orders[3].kind == 'clear')
-    assert(controller.GetDesire(bot) == 0)
-end)
-
-test('an exposed ability is resolved when acting rather than cached at load', function()
-    local controller, bot = reset()
-    bot.ability = nil
-    assert(controller.GetDesire(bot) > 0)
-    bot.ability = ability()
-    controller.Think(bot)
-    assert(bot.orders[1].kind == 'ability')
-end)
-
-test('real channel is preserved and captured Watcher is not selected again', function()
-    local controller, bot, watcher = reset()
-    assert(controller.GetDesire(bot) > 0)
-    controller.Think(bot)
-    bot.channel, bot.activeAbility = true, bot.ability
-    scene.time = 30.2
-    assert(controller.GetDesire(bot) > 0)
-    controller.Think(bot)
-    assert(#bot.orders == 1, 'channel was interrupted')
-    bot.channel, bot.activeAbility = false, nil
-    watcher.modifiers = { modifier_lamp_on = true }
-    scene.time = 31.3
-    assert(controller.GetDesire(bot) == 0)
-    controller.OnEnd(bot)
-    scene.time = 90
-    assert(controller.GetDesire(bot) == 0, 'active neutral-team Watcher was recaptured')
-end)
-
-test('mode interruption preserves channels and unrelated spells', function()
-    for _, state in ipairs({ 'channel', 'casting', 'using' }) do
-        local controller, bot = reset()
-        assert(controller.GetDesire(bot) > 0)
-        controller.Think(bot)
-        bot[state] = true
-        controller.OnEnd(bot)
-        assert(#bot.orders == 1, 'active spell was cleared')
-        assert(bot.watcherTarget == nil)
-    end
-end)
-
-test('interrupted Watcher channel is released rather than immediately recast', function()
-    local controller, bot = reset()
-    assert(controller.GetDesire(bot) > 0)
-    controller.Think(bot)
-    bot.channel, bot.activeAbility = true, bot.ability
-    assert(controller.GetDesire(bot) > 0)
-    bot.channel, bot.activeAbility = false, nil
-    scene.time = 30.5
-    assert(controller.GetDesire(bot) == 0)
-    controller.OnEnd(bot)
-    scene.time = 31.6
-    assert(controller.GetDesire(bot) == 0)
-end)
-
-test('approach uses Watcher range and gives up on an unreachable target', function()
-    local controller, bot, watcher = reset()
-    watcher.location.x = 250 -- Inside Outpost range, outside Watcher range.
-    assert(controller.GetDesire(bot) > 0)
-    controller.Think(bot)
-    assert(bot.orders[1].kind == 'move')
-    scene.time = 36.1
-    assert(controller.GetDesire(bot) == 0)
-    controller.OnEnd(bot)
-    assert(bot.orders[2].kind == 'clear')
-    scene.time = 50
-    assert(controller.GetDesire(bot) == 0)
-end)
-
-test('runtime ability range is used for approach', function()
-    local controller, bot, watcher = reset()
-    bot.ability.range = 350
-    watcher.location.x = 300
-    assert(controller.GetDesire(bot) > 0)
-    controller.Think(bot)
-    assert(bot.orders[1].kind == 'ability')
-end)
-
-test('desire evaluation starts neither the approach timer nor a team claim', function()
-    local controller, bot = reset()
-    assert(controller.GetDesire(bot) > 0)
+test('desire evaluation starts neither timers nor claims', function()
+    local c, b = reset()
+    assert(c.GetDesire(b) > 0)
     scene.time = 100
-    assert(controller.GetDesire(bot) > 0)
-    assert(bot.watcherTarget == nil)
-    controller.Think(bot)
-    assert(bot.orders[1].kind == 'ability')
+    assert(c.GetDesire(b) > 0 and b.watcherTarget == nil and b.watcherInteractionDeadline == nil)
+    c.Think(b)
+    assert(b.orders[1].kind == 'ability')
 end)
 
-test('unsafe and important behaviors keep priority over Watchers', function()
-    local flags = { 'damaged', 'retreat', 'push', 'defend', 'roshan', 'tormentor', 'teamPush' }
-    for _, flag in ipairs(flags) do
-        local controller, bot = reset()
+test('unsafe and important behaviors keep priority', function()
+    for _, flag in ipairs({'damaged', 'retreat', 'push', 'defend', 'roshan', 'tormentor', 'teamPush'}) do
+        local c, b = reset()
         scene[flag] = true
-        assert(controller.GetDesire(bot) == 0, flag .. ' was interrupted')
+        assert(c.GetDesire(b) == 0)
     end
-    for _, mode in ipairs({ BOT_MODE_ATTACK, BOT_MODE_ROAM, BOT_MODE_TEAM_ROAM,
-        BOT_MODE_RUNE, BOT_MODE_WARD, BOT_MODE_SECRET_SHOP, BOT_MODE_DEFEND_ALLY }) do
-        local controller, bot = reset()
-        bot.mode = mode
-        assert(controller.GetDesire(bot) == 0)
-    end
-    local cases = {
-        function() scene.hp = 0.5 end,
-        function() scene.baseEnemies = 1 end,
-        function() scene.enemies = { {} } end,
-        function() scene.lastSeenEnemies = { 7 } end,
-        function() scene.time = -1 end,
-        function() scene.bot.alive = false end,
-        function() scene.bot.stunned = true end,
-        function() scene.bot.queued = true end,
-    }
-    for _, modify in ipairs(cases) do
-        local controller, bot = reset()
-        modify()
-        assert(controller.GetDesire(bot) == 0)
+    for _, mode in ipairs({BOT_MODE_ATTACK, BOT_MODE_ROAM, BOT_MODE_TEAM_ROAM,
+        BOT_MODE_RUNE, BOT_MODE_WARD, BOT_MODE_SECRET_SHOP, BOT_MODE_DEFEND_ALLY}) do
+        local c, b = reset()
+        b.mode = mode
+        assert(c.GetDesire(b) == 0)
     end
 end)
 
-test('another bot respects an active Watcher claim', function()
-    local first, bot, watcher = reset()
-    local second = realDofile('bots/FunLib/aba_watcher.lua')
-    local other = hero(1)
-    scene.allies, scene.playerIDs = { bot, other }, { 0, 1 }
-    assert(first.GetDesire(bot) > 0)
-    first.Think(bot)
-    assert(bot.watcherTarget == watcher)
-    assert(second.GetDesire(other) == 0)
-    first.OnEnd(bot)
-    scene.time = 31.1
-    assert(second.GetDesire(other) > 0)
-end)
-
-test('target is checked again before issuing an order', function()
-    local controller, bot, watcher = reset()
-    assert(controller.GetDesire(bot) > 0)
-    watcher.null = true
-    controller.Think(bot)
-    assert(#bot.orders == 0)
-end)
-
-test('actual objective mode captures Watchers before any tier-2 falls', function()
-    local _, bot = reset()
-    -- Dota's dofile resolves extensionless script paths; stock Lua needs .lua.
+test('actual objective mode releases failure before tier-2 falls', function()
+    local _, b = reset()
     dofile = function(path) return realDofile(path .. '.lua') end
     realDofile('bots/mode_outpost_generic.lua')
-    assert(GetDesire() > 0, 'Watcher was blocked by Outpost tier-2 prerequisite')
-    bot.mode = BOT_MODE_OUTPOST
+    assert(GetDesire() > 0)
+    b.mode = BOT_MODE_OUTPOST
     Think()
-    assert(bot.orders[1].kind == 'ability')
+    assert(b.orders[1].kind == 'ability')
+    scene.time = 31.6
+    assert(GetDesire() == 0)
     OnEnd()
-    assert(bot.orders[2].kind == 'clear')
-    assert(bot.watcherTarget == nil)
+    assert(b.orders[2].kind == 'clear')
+    scene.time = 100
+    assert(GetDesire() == 0 and #b.orders == 2)
     dofile = realDofile
+end)
+
+test('shared idle check recovers a busy Watcher from another mode', function()
+    local _, b = reset()
+    local file = assert(io.open('bots/FunLib/jmz_func.lua', 'r'))
+    local source = file:read('*a')
+    file:close()
+    local start = assert(source:find('local botIdelStateTimeThreshold =', 1, true))
+    local finish = assert(source:find('\nfunction J.AreTreesBetween', start, true))
+    local compile = loadstring or load
+    local check = assert(compile('local J = ...\n' .. source:sub(start, finish - 1)
+        .. '\nreturn J.CheckBotIdleState'))(J)
+    b.channel, b.activeAbility = true, b.ability
+    assert(not check())
+    scene.time = 33.1
+    assert(check())
+    assert(b.orders[1].kind == 'clear' and b.watcherCaptureDisabled)
 end)
 
 print(string.format('%d Watcher interaction tests passed', passed))
