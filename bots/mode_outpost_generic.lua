@@ -4,6 +4,8 @@ if bot == nil or bot:IsInvulnerable() or not bot:IsHero() or not bot:IsAlive() o
 
 local J = require( GetScriptDirectory()..'/FunLib/jmz_func')
 local Customize = require( GetScriptDirectory()..'/Customize/general' )
+local Watcher = dofile( GetScriptDirectory()..'/FunLib/aba_watcher' )
+local ShouldCaptureWatcher = false
 
 local Outposts = {}
 local DidWeGetOutpost = false
@@ -14,6 +16,11 @@ local IsEnemyTier2Down = false
 local hAbilityCapture = bot:GetAbilityByName('ability_capture')
 
 function GetDesire()
+	-- Vision Watchers are independent of Outpost ownership and tier-2 towers.
+	local watcherDesire = Watcher.GetDesire(bot)
+	ShouldCaptureWatcher = watcherDesire > BOT_MODE_DESIRE_NONE
+	if ShouldCaptureWatcher then return watcherDesire end
+
 	-- local cacheKey = 'GetOutpostDesire'..tostring(bot:GetPlayerID())
 	-- local cachedVar = J.Utils.GetCachedVars(cacheKey, 0.5 * (1 + Customize.ThinkLess))
 	-- if DotaTime() > 30 and cachedVar ~= nil then return cachedVar end
@@ -95,12 +102,19 @@ function OnStart()
 end
 
 function OnEnd()
+	Watcher.OnEnd(bot)
+	ShouldCaptureWatcher = false
 	ClosestOutpost = nil
 	ClosestOutpostDist = 10000
 	ShouldWaitInBaseToHeal = false
 end
 
 function Think()
+	if ShouldCaptureWatcher then
+		Watcher.Think(bot)
+		return
+	end
+	Watcher.OnEnd(bot)
 	if J.CanNotUseAction(bot) then return end
 	if J.Utils.IsBotThinkingMeaningfulAction(bot, Customize.ThinkLess, "outpost") then return end
 

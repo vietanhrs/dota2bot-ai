@@ -326,6 +326,15 @@ Located in `mode_*_generic.lua` files:
 | `mode_ward_generic.lua`      | Ward placement                 |
 | `mode_outpost_generic.lua`   | Outpost control                |
 
+`mode_outpost_generic.lua` also delegates nearby vision Watcher interactions to
+`FunLib/aba_watcher.lua` (hand-written Lua, no TypeScript counterpart). Watchers
+use `ability_lamp_use` and are available independently of the Outpost tier-2
+prerequisite. The controller bounds approaches and interaction attempts, skips
+failed targets temporarily, and preserves active channels. The older
+`aba_site` helpers named `WatchTower` still refer to Outposts, including teleport
+destinations; do not repurpose them for vision Watchers. See
+[WATCHER_INVESTIGATION.md](WATCHER_INVESTIGATION.md) for behavior and validation.
+
 These files generally don't need updating for item/ability patches, only for game mechanic changes (e.g., timing changes, map changes).
 
 ---
