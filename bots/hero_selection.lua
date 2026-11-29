@@ -898,8 +898,9 @@ local function handleCommand(inputStr, PlayerID, bTeamOnly)
 end
 
 function HandleLocaleSetting(locale)
-	Customize.Localization = locale
-	print("Set to speak: ".. locale)
+	if Localization.SetLocale(locale) then
+		print(string.format(Localization.Get('locale_selected'), Localization.GetLocale()))
+	end
 end
 
 -- Initialize a clean, staggered per-slot schedule once we’re allowed to pick.

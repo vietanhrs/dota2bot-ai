@@ -13,10 +13,13 @@ local Localization = {
             "If you feel bots are weak, try enabling the enhanced Fretbots mode to make the game a lot more challenging. Check Workshop page for details.",
             "You can type `!pos X` to swap position with a bot. For example, type: `!pos 2` to go mid lane. Type `!3pos 5` to ask the 3rd bot on the team to play position 5.",
             -- "Note, after the update of 7.38, the `!pos X` command is disabled temporarily for Dire team",
-            "You can type `!sp zh` for ally bots to 说中文, or `!sp en` for English, `!sp ru` for русский, `!sp ja` for 日本語. Not 100% translated, just be patient.",
+            "You can type `!sp vi` for tiếng Việt, `!sp en` for English, `!sp zh` for 中文, `!sp ru` for русский, or `!sp ja` for 日本語. Not all messages are translated.",
             "This is nonprofit project, if you like this script and have any feedback or want to contritute, or give any support or buy me a coffee, please check script's Workshop."
         },
         say_play_pos = "I will play position ",
+        locale_select_hint = 'Current language: %s. The host can type en (English), vi (tiếng Việt), zh (中文), ru (русский), or ja (日本語) to choose a language.',
+        locale_selected = 'Language selected: %s',
+        locale_default = 'default',
         pos_select_closed = "Position selection closed.",
         say_will_lose = "We estimate that the probability of winning is less than 1%, so we are resigned to losing! Well played! ",
         say_will_lose_2 = "We estimate the probability of winning to be below 1%. Well played!",
@@ -139,7 +142,7 @@ local Localization = {
             "如果你觉得机器人太弱，可以尝试启用增强的 Fretbots 模式，让游戏更加具有挑战性。详情请查看创意工坊页面",
             "你可以输入 `!pos X` 与机器人交换位置。例如，输入：`!pos 2` 来走中路。输入 `!3pos 5` 让队伍中的第3个机器人玩5号位。",
             -- "注意：在 7.38 更新后，夜宴队的 !pos X 命令已暂时被禁用",
-            "你可以输入 `!sp zh` 让盟友机器人说中文，或者输入 `!sp en` 说英语，`!sp ru` 说俄语，`!sp ja` 说日语。并非100%完成翻译，请耐心等待。",
+            "你可以输入 `!sp zh` 让盟友机器人说中文，或者输入 `!sp en` 说英语，`!sp ru` 说俄语，`!sp ja` 说日语，`!sp vi` 说越南语。并非100%完成翻译，请耐心等待。",
             "这是一个非营利项目，如果您喜欢这个脚本，有任何反馈或想做贡献，或者给予任何支持或请我喝一杯咖啡，请查看脚本的工坊"
         },
         say_play_pos = "我将玩位置 ",
@@ -272,7 +275,7 @@ local Localization = {
             "Если вы считаете, что боты слишком слабые, попробуйте включить режим улучшенных Fretbots, чтобы игра стала более сложной. Подробности смотрите на странице Workshop.",
             "Вы можете ввести `!pos X`, чтобы поменяться позицией с ботом. Например, введите: `!pos 2`, чтобы пойти на центральную линию. Введите `!3pos 5`, чтобы попросить 3-го бота в команде играть на позиции 5.",
             -- "Обратите внимание: после обновления до версии 7.38 команда !pos X временно отключена для команды Dire.",
-            "Вы можете ввести `!sp zh`, чтобы союзные боты говорили на китайском, или `!sp en` для английского, `!sp ru` для русского, `!sp ja` для японского. Перевод не завершён на 100%, проявите терпение.",
+            "Вы можете ввести `!sp zh`, чтобы союзные боты говорили на китайском, или `!sp en` для английского, `!sp ru` для русского, `!sp ja` для японского, `!sp vi` для вьетнамского. Перевод не завершён на 100%, проявите терпение.",
             "Это некоммерческий проект. Если вам нравится этот скрипт и у вас есть отзывы или вы хотите внести вклад, оказать поддержку или угостить меня кофе, пожалуйста, посетите страницу скрипта в Мастерской."
         },
         say_play_pos = "Я буду играть на позиции ",
@@ -398,7 +401,7 @@ local Localization = {
             "もしボットが弱いと感じる場合は、強化された Fretbots モードを有効にして、より挑戦的なゲームをお楽しみください。詳細はワークショップページをご覧ください。",
             "`!pos X` を入力してボットとポジションを交換できます。例えば、`!pos 2` を入力するとミッドレーンに行きます。`!3pos 5` を入力すると、チームの3番目のボットにポジション5をプレイさせます。",
             -- "注意：7.38 のアップデート後、Dire チーム向けの !pos X コマンドは一時的に無効化されています",
-            "`!sp zh` を入力すると味方ボットが中国語を話し、`!sp en` で英語、`!sp ru` でロシア語、`!sp ja` で日本語を話します。翻訳は100％完成していないので、少しお待ちください。",
+            "`!sp zh` を入力すると味方ボットが中国語を話し、`!sp en` で英語、`!sp ru` でロシア語、`!sp ja` で日本語、`!sp vi` でベトナム語を話します。翻訳は100％完成していないので、少しお待ちください。",
             "これは非営利プロジェクトです。もしこのスクリプトが気に入ったら、フィードバックや貢献、サポート、または私にコーヒーをおごっていただける場合は、スクリプトのワークショップをご確認ください"
         },
         say_play_pos = "私はポジション ",
@@ -517,6 +520,136 @@ local Localization = {
         say_defend_mid = {"ミッド守れ！", "敵がミッド押してる！", "ミッド助けて！"},
         say_defend_bot = {"ボット守れ！", "敵がボット押してる！", "ボット助けて！"},
     },
+    vi = {
+        welcome_msgs = {
+            "Chào mừng đến với Open Hyper AI (OHA): ",
+            "Bạn có thể chọn tướng, đội hình và tên cho bot trong tệp Customize/general. Muốn cả 10 người chơi cùng một tướng cũng được!",
+            "Nếu thấy bot còn dễ, hãy thử bật chế độ FretBots để tăng độ thử thách. Xem hướng dẫn trên trang Workshop nhé.",
+            "Gõ `!pos X` để đổi vị trí với bot. Ví dụ: `!pos 2` để đi mid; `!3pos 5` để bot thứ 3 trong đội chơi vị trí 5.",
+            "Gõ `!sp vi` để bot nói tiếng Việt, `!sp en` cho tiếng Anh, `!sp zh` cho tiếng Trung, `!sp ru` cho tiếng Nga hoặc `!sp ja` cho tiếng Nhật.",
+            "Đây là dự án phi lợi nhuận. Nếu muốn góp ý, đóng góp hoặc ủng hộ tác giả, bạn có thể ghé trang Workshop của bot.",
+        },
+        say_play_pos = "Mình sẽ chơi vị trí ",
+        locale_select_hint = 'Ngôn ngữ hiện tại: %s. Chủ phòng có thể gõ vi (tiếng Việt), en (tiếng Anh), zh (tiếng Trung), ru (tiếng Nga) hoặc ja (tiếng Nhật) để chọn.',
+        locale_selected = 'Đã chọn ngôn ngữ: %s',
+        locale_default = 'mặc định',
+        pos_select_closed = "Đã kết thúc chọn vị trí.",
+        say_will_lose = "Cơ hội thắng còn dưới 1% rồi. Trận này khó cứu quá! Các bạn đánh hay lắm! ",
+        say_will_lose_2 = "Cơ hội thắng còn dưới 1%. Các bạn đánh hay lắm!",
+        say_will_win = "Khả năng thắng giao tranh này trên 90%, anh em tự tin lên!",
+        say_will_win_2 = "Khả năng thắng trận này trên 90% rồi!",
+        can_try_tormentor = "Anh em đi ăn Tormentor không?",
+        say_come_def = "Anh em về thủ giúp với!",
+        got_first_blood = {
+            "Chiến công đầu! Khởi đầu thuận lợi rồi!",
+            "Có first blood rồi, giữ nhịp này nhé!",
+            "Cảm ơn món quà đầu trận nhé!",
+            "Phối hợp đẹp lắm!",
+            "Hay quá anh em!",
+            "Có vẻ trận này vui đây!",
+        },
+        got_a_kill = {
+            "?", "Lần sau cẩn thận hơn nhé!", "Gọn gàng!", "Đừng đi lẻ nữa nha!",
+            "Về giếng nghỉ chút nhé!", "Mình còn chưa khởi động xong mà!",
+            "Thêm một mạng!", "Hẹn lần tái đấu nhé!", "Cảm ơn lượng vàng nhé!",
+            "Không sao, ai cũng có lúc lên bảng mà!",
+        },
+        got_big_kill = {
+            "Pha này hơi căng nha!", "Đang vào guồng rồi, ai tiếp theo?",
+            "Giao tranh đẹp đấy!", "Farm nhiều mà vẫn lên bảng à?",
+            "Đồng đội bạn đâu hết rồi?", "Pha này cần xem lại replay nhé!",
+        },
+        got_big_kill_2 = {
+            "Thế mới gọi là quét sạch!", "Đánh khá đấy, thử lại nào!",
+            "Cố lên, sắp bắt kịp mình rồi!", "Pha này cháy quá!",
+        },
+        got_big_kill_3 = {
+            "Suýt nữa thì bị bạn bắt bài rồi!", "Pha này xử lý tốt đấy!",
+            "Gì vừa xảy ra vậy?", "Tưởng pha này khó hơn chứ!",
+        },
+        kill_streak_ended = {
+            "...", "Chuỗi hạ gục dừng ở đây rồi!", "Bạn đánh hay đấy!",
+            "Anh em tập trung lại nào!", "Đồng đội ơi, cứu với!",
+        },
+        say_end = {
+            "GG, kết thúc thôi!", "Trận hay, cảm ơn mọi người!",
+            "Hẹn anh em trận sau!", "Đẩy mid rồi kết thúc nào!",
+        },
+        no_more_talking = {
+            "Mình đang bận, lát nói tiếp nhé!", "Bớt chat, tập trung đánh nào!",
+            "Chơi tiếp thôi anh em!", "Mình tập trung vào trận đấu đây nhé!",
+        },
+        fretbots_wel_msgs = {
+            {"#C0392B", "Chúc mọi người chơi vui! FretBots giúp trận đấu thử thách hơn bằng cách cho bot thêm lợi thế:"},
+            {"#9B59B6", "* Bạn có thể bỏ phiếu chọn độ khó để điều chỉnh lượng thưởng mà bot nhận được."},
+            {"#2980B9", "* Độ khó từ 0: bot được nhận thêm trang bị trung lập, vàng, kinh nghiệm và chỉ số mỗi phút."},
+            {"#E59866", "* Độ khó từ 1: bot còn nhận thêm thưởng khi bị hạ gục, cùng khả năng hồi máu và năng lượng."},
+            {"#1ABC9C", "* Độ khó càng cao, bot nhận trang bị trung lập càng sớm và được thưởng càng nhiều."},
+            {"#F39C12", "* Độ khó từ 5: hạ gục bot sẽ bị trừ một phần vàng. Người hỗ trợ bị trừ ít hơn. Bot cũng cho ít kinh nghiệm hơn khi bị hạ gục."},
+            {"#7FB3D5", "* Bạn chọn độ khó càng cao, bot càng có nhiều lợi thế và trận đấu càng thử thách."},
+            {"#E74C3C", "* Độ khó cao có thể rất căng thẳng. Hãy chọn mức phù hợp với bạn và đồng đội nhé."},
+            {"#D4AC0D", "* Góp ý tại: https://steamcommunity.com/sharedfiles/filedetails/?id=3246316298 . Cảm ơn mọi người đã chia sẻ ý kiến!"},
+            {"#839192", "* Gõ `-info` để xem độ khó, `-getroles` để xem vị trí. Xem thêm lệnh trên trang Workshop."},
+        },
+        newer_version = "Đã có phiên bản Open Hyper AI (OHA) mới! Hãy cập nhật bot hoặc xem hướng dẫn trên trang Workshop.",
+        fret_diff_open = "Đã mở bỏ phiếu độ khó! Độ khó mặc định: ",
+        fret_diff_vote_hint = 'Nhập một số từ 0 đến %d vào chat để bỏ phiếu.',
+        fret_ally_scale_open = 'Hãy chọn tỷ lệ thưởng cho bot đồng minh so với bot đối phương. Tỷ lệ mặc định: ',
+        fret_ally_vote_hint = 'Nhập một số từ 0 đến %d. Ví dụ: 0.5 nghĩa là bot đồng minh nhận một nửa lượng thưởng của bot đối phương. Để mở độ khó cao hơn, bạn cần thắng với tỷ lệ thưởng đồng minh không quá 0.5.',
+        fret_default_diff_hint = 'Độ khó mặc định: %d. Nhập một số để bỏ phiếu.',
+        fret_default_diff_limit = 'Để tránh độ khó quá sức, mức cao nhất chủ phòng hiện có thể chọn là %d. Cần thắng độ khó %d ít nhất %d lần trước khi chọn độ khó %d. Đang đặt độ khó thành %d.',
+        fret_talent_warn = " rất có tài đấy!",
+        fret_killer_panelty = 'Điều chỉnh thưởng hạ gục cho %s. Vàng: %d',
+        fret_killer_awards = '[Thưởng cân bằng hạ gục]',
+        fret_select_diff = 'Độ khó đã chọn: ',
+        fret_select_ally_scale = '. Tỷ lệ thưởng bot đồng minh: ',
+        fret_player_total_networth = 'Tổng giá trị tài sản người chơi: %dk',
+        fret_bot_total_networth = 'Tổng giá trị tài sản bot: %dk',
+        fret_vote_for = '%s đã bỏ phiếu độ khó: %s.',
+        fret_role_determined = 'Đã phân chia vị trí cho bot.',
+        fret_role_rad = 'Đội Radiant:',
+        fret_role_dire = 'Đội Dire:',
+        fret_role_position = 'Vị trí ',
+        fret_voting_ends = "Bỏ phiếu kết thúc sau %d giây!",
+        fret_diff_selected = "Độ khó đã chọn: ",
+        fret_vote_for_ally = '%s đã bỏ phiếu tỷ lệ thưởng đồng minh: %s.',
+        fret_ally_scale_ended = "Tỷ lệ thưởng bot đồng minh đã chọn: ",
+        fret_found_netural_item = "Tìm thấy trang bị trung lập: ",
+        fret_took_neutral_item = "Đã lấy trang bị trung lập từ kho: ",
+        fret_returned_neutral_item = "Đã trả trang bị trung lập về kho: ",
+        fret_req_error_msg = "Có lỗi xảy ra! Vui lòng thử lại sau.",
+        fret_new_diff = "Đã mở độ khó mới: %d",
+        random_responses = {
+            "Gì thế bạn?", "Chúc anh em chơi vui!", "Trận này hay đấy!",
+            "Tập trung đánh nào!", "Mắt đâu anh em, bản đồ tối quá!",
+            "Đừng quên nhìn bản đồ nhé!", "Bot cũng biết phối hợp mà!",
+            "Bình tĩnh, vẫn còn cơ hội lật kèo!", "Pha đó xử lý hay đấy!",
+            "Đánh với bạn vui thật!", "Nói ít thôi, combat tới rồi!",
+            "Chat xong nhớ né chiêu nha!", "Đội mình tập hợp lại nào!",
+            "Đừng đi lẻ nữa, nguy hiểm lắm!", "Có ai cắm mắt giúp không?",
+            "Đợi đủ người rồi đánh nhé!", "Giữ buyback đi anh em!",
+            "Lùi một chút, chờ kỹ năng hồi đã!", "Đánh từ từ thôi, chưa cần vội!",
+            "Đừng quên mang TP nhé!", "Có lợi thế rồi, đẩy trụ thôi!",
+            "Đối phương đang mất tích, cẩn thận nhé!", "Để mình hỗ trợ cho!",
+            "Cảm ơn đồng đội nha!", "Pha cứu đẹp đấy!",
+            "Lật kèo là đặc sản Dota mà!", "Đừng mải chat quên last hit nhé!",
+            "Về hồi máu rồi đánh tiếp thôi!", "Anh em đợi mình với!",
+            "Mình là bot nhưng vẫn đọc chat nhé!", "Chuột vẫn ổn chứ bạn?",
+            "Giữ tinh thần nào anh em!", "Chơi vì đồng đội nhé!",
+            "Đừng ham mạng quá, lấy mục tiêu trước!", "Một pha combat là đổi thế trận ngay!",
+            "Cứ bình tĩnh, mình còn đánh được!", "Chờ đợt lính tới rồi đẩy nhé!",
+            "Đội hình đẹp rồi, triển thôi!", "Có tầm nhìn thì đánh dễ hơn nhiều!",
+            "Bạn đánh tốt đấy, tiếp tục nào!", "Thắng thua gì cũng phải vui nhé!",
+        },
+        say_assemble = {"Mình đang tới!", "Tới ngay đây!", "Đợi chút, mình tới liền!", "Đang chạy qua rồi!"},
+        say_roshan = {"Đi ăn Roshan nào!", "Tập hợp ăn Roshan thôi!", "Mình đang tới hang Roshan!"},
+        say_push_top = {"Đẩy đường trên nào!", "Đang đẩy đường trên!", "Anh em lên đẩy top nhé!"},
+        say_push_mid = {"Đẩy đường giữa nào!", "Đang đẩy mid!", "Tập hợp đẩy mid thôi!"},
+        say_push_bot = {"Đẩy đường dưới nào!", "Đang đẩy đường dưới!", "Anh em xuống đẩy bot nhé!"},
+        say_defend_top = {"Về thủ đường trên!", "Địch đang đẩy top!", "Cần người lên thủ top!"},
+        say_defend_mid = {"Về thủ đường giữa!", "Địch đang đẩy mid!", "Anh em về thủ mid với!"},
+        say_defend_bot = {"Về thủ đường dưới!", "Địch đang đẩy bot!", "Cần người xuống thủ bot!"},
+    },
 }
 
 if Customize and Customize.Enable and Localization[Customize.Localization] then
@@ -527,6 +660,22 @@ end
 
 function X.Supported(key)
     return Localization[key] ~= nil
+end
+
+function X.SetLocale(locale)
+    if type(locale) ~= 'string' then return false end
+    local code = locale:match('^%s*(%S+)%s*$')
+    code = code and code:lower()
+    if not X.Supported(code) then return false end
+    Customize.Localization = code
+    return true
+end
+
+function X.ParseLanguageCommand(text)
+    if type(text) ~= 'string' then return false end
+    local action, locale = text:match('^%s*(!%S+)%s*(.-)%s*$')
+    action = action and action:lower()
+    return action == '!sp' or action == '!speak', locale
 end
 
 function X.GetLocale()

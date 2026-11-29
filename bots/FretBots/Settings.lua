@@ -212,14 +212,15 @@ end
 function Settings:LocaleSelectTimer()
 	selectLocaleTimeElapsed = selectLocaleTimeElapsed + 1
 	if not isSelectLocaleOpen then
-		local msg = 'Current language/locale is: "'..Customize.Localization .. '". The host can select a language by typing one of: "en" for English, "zh" for 中文, "ru" for русский, and "ja" for 日本語'
+		local msg = string.format(Localization.Get('locale_select_hint'), Localization.GetLocale())
 		Utilities:Print(msg, MSG_GOOD)
 		isSelectLocaleOpen = true
 	end
 
 	if selectLocale or selectLocaleTimeElapsed >= 6 then
 		selectLocale = selectLocale or 'default'
-		Utilities:Print('Language/locale selected: ' .. selectLocale, MSG_GOOD)
+		local selected = selectLocale == 'default' and Localization.Get('locale_default') or selectLocale
+		Utilities:Print(string.format(Localization.Get('locale_selected'), selected), MSG_GOOD)
 		Timers:RemoveTimer(localeTimerName)
 		isSelectLocaleOpen = false
 		Timers:CreateTimer(settingsTimerName, {endTime = 1, callback =  Settings['DifficultySelectTimer']} )
@@ -737,7 +738,6 @@ function Settings:DoDDEnableCommand(tokens)
 end
 
 function Settings:DoLocale(tokens)
-	DynamicDifficulty:Reset()
 	if tokens[2] ~= nil then
 		local locale = tostring(tokens[2])
 		Settings:ApplyLocale(locale)
@@ -890,9 +890,9 @@ function Settings:DoLocaleVoteParse(playerID, text)
 end
 
 function Settings:ApplyLocale(locale)
-	selectLocale = locale
-	Customize.Localization = locale
-	Utilities:Print('Set localization to: ' .. locale, MSG_CONSOLE_GOOD)
+	if not Localization.SetLocale(locale) then return end
+	selectLocale = Localization.GetLocale()
+	Utilities:Print(string.format(Localization.Get('locale_selected'), selectLocale), MSG_CONSOLE_GOOD)
 	Utilities:UpdateCasterLocale()
 end
 

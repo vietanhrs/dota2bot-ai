@@ -15,7 +15,7 @@
 - **127 heroes supported** on Patch 7.41/7.41a - including Largo, Kez, Ringmaster, Invoker, Techies, Meepo, Lone Druid, and more
 - **Bots actually play the game** - they lane, gank, push towers, defend, farm jungle, take Roshan, and use active items
 - **Dynamic difficulty (FretBots mode)** - bots get unfair bonuses that scale with difficulty for a real challenge
-- **Bots communicate** - they announce pushes, defends, Roshan, and respond to your pings with "On my way!" (in 4 languages)
+- **Bots communicate** - they announce pushes, defends, Roshan, and respond to your pings with "On my way!" (in 5 languages, including Vietnamese)
 - **10+ Game modes supported** - All pick, Turbo, All random, Captain mode, 1v1 mid, All Random Deathmatch, etc.
 - **Customizable everything** - bot names, roles, hero picks, bans, item builds, skill builds, and more
 - **AI Chatbot** - bots chat like real (toxic) players (requires FretBots mode)
@@ -41,9 +41,15 @@ For **FretBots mode** (harder bots, neutral items, chatbot): [Manual installatio
 | `!Xpos Y` | Reassign bot positions (e.g., `!3pos 5` = 3rd bot plays pos 5) |
 | `!pick HERO` | Pick a hero (`!pick sniper`, or `/all !pick sniper` for enemy) |
 | `!ban HERO` | Ban a hero from being picked |
-| `!sp XX` | Set bot language (`en`, `zh`, `ru`, `ja`) |
+| `!sp XX` | Set bot language (`vi`, `en`, `zh`, `ru`, `ja`) |
 
 Use [internal hero names](https://github.com/forest0xia/dota2bot-OpenHyperAI/discussions/71) if short names overlap (e.g., `!pick npc_dota_hero_keeper_of_the_light`). Batch commands work too: `!pick io; !ban sniper`.
+
+Vietnamese (`vi`) is the default language for this fork. Type `!sp vi` or
+`!speak vi` to select Vietnamese, or `!sp en` to switch to English. This covers
+built-in chat replies, tactical calls, and localized FretBots notices. Set
+`Customize.Localization` in `bots/Customize/general.lua` (or your persistent
+`game/Customize/general.lua` override) to choose the language for new games.
 
 ---
 
@@ -131,7 +137,7 @@ root: <Steam/steamapps/common/dota 2 beta/game/dota/scripts/vscripts>
 |   |   +-- aba_skill.lua     Skill/ability system
 |   |   +-- aba_push.lua      Push logic
 |   |   +-- aba_defend.lua    Defend logic
-|   |   +-- localization.lua  Chat translations (en/zh/ru/ja)
+|   |   +-- localization.lua  Chat translations (vi/en/zh/ru/ja)
 |   |
 |   +-- FretBots/          Enhanced difficulty mode
 |   |   +-- SettingsDefault.lua    Difficulty tuning

@@ -509,10 +509,13 @@ function X.SetReplyHumanTime( tChat )
 	local sChatString = tChat.string
 	local nChatID = tChat.player_id
 
-	if string.find(sChatString, "!sp") or string.find(sChatString, "!speak") then
-		local action, target = J.Utils.TrimString(sChatString):match("^(%S+)%s+(.*)$")
-		print("Set to speak: ".. target)
-		J.Customize.Localization = target
+	local isLanguageCommand, locale = Localization.ParseLanguageCommand(sChatString)
+	if isLanguageCommand then
+		if not IsPlayerBot(nChatID) and J.Role.IsAllyMemberID(nChatID)
+			and Localization.SetLocale(locale)
+		then
+			print(string.format(Localization.Get('locale_selected'), Localization.GetLocale()))
+		end
 		return
 	end
 

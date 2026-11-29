@@ -355,6 +355,15 @@ Key files:
 
 ## 10. Customization System
 
+Chat translations live in the hand-written `bots/FunLib/localization.lua`.
+Supported locales are `vi`, `en`, `zh`, `ru`, and `ja`; this fork defaults to
+Vietnamese. Use `Localization.SetLocale(code)` to validate language changes,
+and `Localization.Get(key)` for messages with English fallback. The `!sp vi`
+and `!speak vi` commands select Vietnamese during hero selection and gameplay.
+FretBots uses the same catalog for language selection and player-facing notices.
+`typescript/bots/Customize/general.ts` re-exports the hand-written Lua settings;
+it does not generate `bots/Customize/general.lua`.
+
 ### General Settings (`Customize/general.lua`)
 ```lua
 Customize = {
