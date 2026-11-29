@@ -380,14 +380,20 @@ FretBots uses the same catalog for language selection and player-facing notices.
 it does not generate `bots/Customize/general.lua`.
 
 Friendly event dialogue is implemented in the hand-written
-`FunLib/aba_chat_events.lua` and `FunLib/aba_chat_dialogue.lua`. The observer runs
+`FunLib/aba_chat_events.lua` and `FunLib/aba_chat_scenarios.lua`, with catalogs
+in `FunLib/aba_chat_dialogue.lua` and `FunLib/aba_chat_dialogue_extra.lua`. The observer runs
 every 0.5 seconds from `CourierUsageThink`, including while dead; regular rune
 pickup attempts are recorded by `mode_rune_generic.lua`. English and Vietnamese
-each have 1,200 composed variants (12 categories, 20 cores and 5 follow-ups).
+each have 2,200 composed variants (22 categories, 20 cores and 5 follow-ups).
 `Customize.Event_Chat` controls probability, bot/team/category cooldowns and
 team versus public chat independently of trash talk and GPT. The original
 kill/death taunts are used only when event dialogue is disabled. The existing
-human chat callback also routes recent support-related thanks to the helper.
+human chat callback also routes recent support-related thanks to the helper
+and answers allied human greetings. Human plays and shared objectives are
+deduplicated across allied bots; contextual danger/escape lines are checked
+again before sending. New scenarios cover nearby human kills/deaths, local
+tower falls, danger and survival, level milestones, Roshan deaths after recent
+participation, and the opening horn.
 See [BOT_CHAT.md](BOT_CHAT.md) for event attribution, settings, limitations and
 the in-game verification checklist. Run `lua tests/chat_events_test.lua` for
 the mocked observer and integration tests.

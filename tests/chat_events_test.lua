@@ -1,12 +1,15 @@
 -- Run from the repository root: lua tests/chat_events_test.lua
 local passed = 0
-local now, members, enemies, messages, stats, runeStatus, gameState, locale, settings
+local now, members, enemies, messages, stats, runeStatus, gameState, locale, settings, towers, roshanTime
 local Events, Dialogue
 function GetScriptDirectory() return 'bots' end
 function DotaTime() return now end
 function RandomInt(first) return first end
 function RandomFloat(first) return first end
 function GetTeam() return 2 end
+function GetOpposingTeam() return 3 end
+function GetTower(team, index) return towers[tostring(team) .. ':' .. index] end
+function GetRoshanKillTime() return roshanTime end
 function GetTeamPlayers() local ids = {}; for _, unit in ipairs(members) do ids[#ids + 1] = unit.id end; return ids end
 function GetTeamMember(index) return members[index] end
 function GetGameState() return gameState end
@@ -24,6 +27,7 @@ function GetItemComponents(name) return name == 'item_black_king_bar' and { { 'i
 GAME_STATE_PRE_GAME, GAME_STATE_GAME_IN_PROGRESS = 1, 2
 RUNE_STATUS_AVAILABLE, RUNE_STATUS_MISSING = 1, 2
 BOT_MODE_NONE = 0
+BOT_MODE_ROSHAN = 20
 
 local function unit(id, name)
     stats[id] = { kills = 0, deaths = 0, assists = 0 }
@@ -42,6 +46,11 @@ local function unit(id, name)
     function u:GetItemInSlot(slot) return self.items[slot] end
     function u:GetHealth() return self.health end
     function u:GetMaxHealth() return self.maxHealth end
+    function u:GetLocation() assert(self.visible, 'read hidden hero location'); return { x = self.x } end
+    function u:GetLevel() return self.level or 1 end
+    function u:GetActiveMode() return self.mode or BOT_MODE_NONE end
+    function u:GetAttackTarget() return self.attackTarget end
+    function u:WasRecentlyDamagedByAnyHero() return self.damaged or false end
     function u:DistanceFromFountain() return self.fountain and 0 or 5000 end
     function u:GetNearbyHeroes(radius, enemy)
         local list = {}; for _, hero in ipairs(enemy and enemies or members) do
@@ -63,6 +72,7 @@ local function ability(name, cooldown)
 end
 local function setup()
     now, members, enemies, messages, stats, runeStatus, gameState, locale = 100, {}, {}, {}, {}, RUNE_STATUS_AVAILABLE, GAME_STATE_GAME_IN_PROGRESS, 'vi'
+    towers, roshanTime = {}, 0
     settings = { Enable = true, Chance = 100, BotCooldown = 24, TeamCooldown = 7, EventCooldown = 45 }
     package.loaded['bots/FunLib/custom_loader'] = { Event_Chat = settings, Allow_Trash_Talk = false }
     package.loaded['bots/FunLib/localization'] = { GetLocale = function() return locale end }
@@ -88,19 +98,19 @@ local function test(name, run)
 end
 local function pending(bot, event) assert(bot.ohaEventChat.pending and bot.ohaEventChat.pending.event == event, 'expected ' .. event) end
 
-test('catalog has 1200 unique complete variants in each language and English fallback', function()
+test('catalog has 2200 unique complete variants in each language and English fallback', function()
     for _, language in ipairs({ 'vi', 'en' }) do
         local total, seen = 0, {}
         for _, event in ipairs(Dialogue.Events()) do
             assert(Dialogue.Count(event, language) == 100)
             for index = 1, Dialogue.Count(event, language) do
-                local text = Dialogue.Render(event, language, index, { item = 'Black King Bar', ally = 'Axe' })
+                local text = Dialogue.Render(event, language, index, { item = 'Black King Bar', ally = 'Axe', level = 12 })
                 assert(#text > 15 and #text < 255 and not text:find('[{}]'), event .. ': invalid rendered message')
                 assert(not seen[text], event .. ': duplicate variant')
                 seen[text] = true; total = total + 1
             end
         end
-        assert(total == 1200)
+        assert(total == 2200 and #Dialogue.Events() == 22)
     end
     for _, language in ipairs({ 'zh', 'ja', 'ru', 'unknown' }) do
         assert(Dialogue.Render('kill', language, 1) == Dialogue.Render('kill', 'en', 1))
@@ -344,7 +354,190 @@ test('unrelated and late thanks leave the existing human chat handler available'
     Events.Think(bot); bot.ohaEventChat.helpedHuman = { id = 1, time = now - 21 }
     assert(not Events.OnHumanChat({ player_id = 1, string = 'thanks' }))
     bot.ohaEventChat.helpedHuman.time = now
-    assert(not Events.OnHumanChat({ player_id = 1, string = 'hello' }))
+    assert(not Events.OnHumanChat({ player_id = 1, string = 'can we defend?' }))
+end)
+
+local function tower(x)
+    local object = { alive = true }
+    function object:IsNull() return false end
+    function object:IsAlive() return self.alive end
+    function object:GetLocation() return { x = x } end
+    return object
+end
+
+test('nearby human kills get one shared compliment from independent bot observers', function()
+    local bot = members[1]; local other, human = unit(1), unit(2)
+    human.human = true; members[2], members[3] = other, human
+    Events.Think(bot); Events.Think(other)
+    stats[2].kills = 1; advance(0.5); Events.Think(other)
+    pending(bot, 'human_kill'); assert(other.ohaEventChat.pending == nil)
+    advance(1); Events.Think(other)
+    assert(#messages == 1 and messages[1].text:find('Axe', 1, true))
+end)
+
+test('human death encouragement uses a recent visible location, not a dead or hidden hero query', function()
+    local bot = members[1]; local human = unit(1); human.human = true; members[2] = human
+    Events.Think(bot)
+    human.alive, human.visible, stats[1].deaths = false, false, 1
+    advance(0.5); pending(bot, 'human_death'); advance(1)
+    assert(#messages == 1 and messages[1].text:find('khó thật', 1, true))
+end)
+
+test('distant or unobserved human actions do not get local reactions', function()
+    local bot = members[1]; local human = unit(1); human.human, human.x = true, 5000; members[2] = human
+    Events.Think(bot)
+    stats[1].kills = 1; advance(0.5); assert(bot.ohaEventChat.pending == nil)
+    human.visible = false; advance(0.5)
+    human.alive, stats[1].deaths = false, 1; advance(0.5)
+    assert(bot.ohaEventChat.pending == nil)
+end)
+
+test('old human scores and replacement handles are baselined', function()
+    local bot = members[1]; local human = unit(1); human.human = true; members[2] = human
+    stats[1].kills = 8; Events.Think(bot); assert(bot.ohaEventChat.pending == nil)
+    members[2] = unit(1); members[2].human = true; stats[1].kills = 10
+    advance(0.5); assert(bot.ohaEventChat.pending == nil)
+    stats[1].kills = 11; advance(3); assert(bot.ohaEventChat.pending == nil)
+end)
+
+test('enemy and allied tower falls have different dialogue and no personal kill claim', function()
+    for _, team in ipairs({ 2, 3 }) do
+        local bot = setup(); local key = tostring(team) .. ':0'
+        towers[key] = tower(1000); Events.Think(bot)
+        towers[key] = nil; advance(2)
+        pending(bot, team == 2 and 'tower_lost' or 'tower_down')
+        advance(1); assert(#messages == 1)
+        advance(2); assert(#messages == 1 and bot.ohaEventChat.pending == nil)
+    end
+end)
+
+test('tower reactions are deduplicated across the team and require local recent observation', function()
+    local bot = members[1]; local other = unit(1); members[2] = other
+    towers['3:0'] = tower(1000); towers['3:1'] = tower(6000)
+    Events.Think(bot); Events.Think(other)
+    towers['3:0'] = nil; advance(2); Events.Think(other)
+    pending(bot, 'tower_down'); assert(other.ohaEventChat.pending == nil)
+    advance(1); towers['3:1'] = nil; advance(50)
+    assert(bot.ohaEventChat.pending == nil and #messages == 1)
+end)
+
+test('tower state changes while dead or during a pause in observation do not announce on return', function()
+    local bot = members[1]; towers['3:0'] = tower(1000); Events.Think(bot)
+    bot.alive = false; advance(0.5)
+    towers['3:0'] = nil; bot.alive = true; advance(2)
+    assert(bot.ohaEventChat.pending.event ~= 'tower_down')
+    bot.ohaEventChat.pending = nil
+    towers['3:1'] = tower(1000); advance(2)
+    towers['3:1'] = nil; advance(5)
+    assert(bot.ohaEventChat.pending == nil)
+end)
+
+test('low-health warning and a real escape form a rate-limited follow-up', function()
+    local bot = members[1]; bot.health, bot.damaged = 200, true
+    Events.Think(bot); pending(bot, 'low_health'); advance(1)
+    assert(#messages == 1)
+    bot.damaged = false; advance(4); pending(bot, 'survived')
+    advance(1); assert(#messages == 1, 'escape follow-up ignored its seven-second minimum')
+    advance(2); assert(#messages == 2 and messages[2].text:find('Vẫn sống', 1, true))
+    advance(1); assert(#messages == 2)
+end)
+
+test('old health warnings and unsafe escape claims are dropped before sending', function()
+    local bot = members[1]; bot.health, bot.damaged = 200, true
+    Events.Think(bot); bot.health = 800; advance(1)
+    assert(#messages == 0 and bot.ohaEventChat.pending == nil)
+    bot.damaged = false; advance(4); pending(bot, 'survived')
+    enemies[1] = unit(5); advance(1)
+    assert(#messages == 0 and bot.ohaEventChat.pending == nil)
+end)
+
+test('self-regen and fountain damage do not create danger stories; death cancels an escape episode', function()
+    local bot = members[1]; bot.health = 200
+    Events.Think(bot); assert(bot.ohaEventChat.pending == nil)
+    bot.damaged, bot.fountain = true, true; advance(0.5)
+    assert(bot.ohaEventChat.pending == nil)
+    bot.fountain = false; advance(0.5); pending(bot, 'low_health')
+    bot.alive, stats[0].deaths = false, 1; advance(0.5); pending(bot, 'death')
+    bot.ohaEventChat.pending = nil
+    bot.alive, bot.damaged = true, false; advance(30)
+    assert(bot.ohaEventChat.pending == nil or bot.ohaEventChat.pending.event ~= 'survived')
+end)
+
+test('level milestones use actual level changes without assuming an ultimate is available', function()
+    local bot = members[1]; bot.level = 5; Events.Think(bot)
+    bot.level = 6; advance(0.5); pending(bot, 'level_up')
+    assert(bot.ohaEventChat.pending.context.level == 6)
+    advance(1); assert(messages[1].text:find('6', 1, true))
+    bot.level = 7; advance(25); assert(bot.ohaEventChat.pending == nil)
+    bot.level = 26; advance(25); pending(bot, 'level_up')
+    assert(bot.ohaEventChat.pending.context.level == 25, 'announce only the highest crossed milestone')
+end)
+
+test('loading or respawning at a high level does not announce historical milestones', function()
+    local bot = members[1]; bot.level = 25; Events.Think(bot); assert(bot.ohaEventChat.pending == nil)
+    bot.alive = false; advance(0.5); bot.alive, bot.level = true, 26; advance(0.5)
+    assert(bot.ohaEventChat.pending == nil or bot.ohaEventChat.pending.event ~= 'level_up')
+end)
+
+test('Roshan death reacts only to a new timer after recent participation, once per team', function()
+    local bot = members[1]; local other = unit(1); members[2] = other
+    bot.mode, other.mode = BOT_MODE_ROSHAN, BOT_MODE_ROSHAN
+    bot.attackTarget = unit(9, 'npc_dota_roshan'); other.attackTarget = bot.attackTarget
+    roshanTime = 20; Events.Think(bot); Events.Think(other)
+    assert(bot.ohaEventChat.pending == nil)
+    bot.mode = 0; roshanTime = 100; advance(0.5); Events.Think(other)
+    pending(bot, 'roshan_down'); assert(other.ohaEventChat.pending == nil)
+    advance(1); assert(#messages == 1 and messages[1].text:find('Roshan', 1, true))
+end)
+
+test('remote Roshan deaths and stale participation cannot fabricate a pit story', function()
+    local bot = members[1]; Events.Think(bot)
+    roshanTime = 100; advance(0.5); assert(bot.ohaEventChat.pending == nil)
+    bot.mode, bot.attackTarget = BOT_MODE_ROSHAN, unit(9, 'npc_dota_roshan'); advance(0.5)
+    bot.mode = 0; advance(6); roshanTime = 110; advance(0.5)
+    assert(bot.ohaEventChat.pending == nil)
+end)
+
+test('Roshan mode while travelling and old death-timer samples do not imply participation', function()
+    local bot = members[1]; bot.mode = BOT_MODE_ROSHAN; Events.Think(bot)
+    roshanTime = 100; advance(0.5); assert(bot.ohaEventChat.pending == nil)
+    bot.attackTarget = unit(9, 'npc_dota_roshan'); bot.attackTarget.x = 5000
+    roshanTime = 101; advance(0.5); assert(bot.ohaEventChat.pending == nil)
+    bot.attackTarget.x = 0; advance(0.5)
+    roshanTime = 102; advance(3); assert(bot.ohaEventChat.pending == nil)
+end)
+
+test('the opening horn gets one team greeting without retroactive match-start chatter', function()
+    local bot = members[1]; local other = unit(1); members[2] = other
+    now, gameState = -1, GAME_STATE_PRE_GAME
+    Events.Think(bot); Events.Think(other)
+    gameState = GAME_STATE_GAME_IN_PROGRESS; advance(1); Events.Think(other)
+    pending(bot, 'match_start'); assert(other.ohaEventChat.pending == nil)
+    advance(1); assert(#messages == 1)
+    local late = setup(); now = 40; Events.Think(late)
+    assert(late.ohaEventChat.pending == nil)
+end)
+
+test('human greetings get a friendly local answer even with spontaneous chat muted', function()
+    local bot = members[1]; local human, other = unit(1), unit(2)
+    human.human = true; members[2], members[3] = human, other
+    settings.Chance = 0; Events.Think(bot)
+    assert(Events.OnHumanChat({ player_id = 1, string = 'xin chào!' })); pending(bot, 'greet')
+    assert(not Events.OnHumanChat({ player_id = 1, string = 'hello' }), 'other bots bypassed the shared human cooldown')
+    assert(not Events.OnHumanChat({ player_id = 5, string = 'hi' }), 'enemy human was answered')
+    assert(not Events.OnHumanChat({ player_id = 0, string = 'hi' }), 'bot chat was answered')
+    advance(1); assert(#messages == 1 and messages[1].text:find('Chào bạn', 1, true))
+end)
+
+test('greetings still respect mute, team spacing, and living primary hero selection', function()
+    local bot = members[1]; local human, other = unit(1), unit(2)
+    human.human = true; members[2], members[3] = human, other
+    Events.Think(bot); bot.alive = false
+    assert(Events.OnHumanChat({ player_id = 1, string = 'glhf' })); pending(other, 'greet')
+    other.ohaEventLastSpeech = now
+    advance(1, other); assert(#messages == 0)
+    advance(6, other); assert(#messages == 1 and messages[1].id == 2)
+    settings.Enable = false; assert(not Events.OnHumanChat({ player_id = 1, string = 'hi' }))
 end)
 
 local function readFunction(path, name)

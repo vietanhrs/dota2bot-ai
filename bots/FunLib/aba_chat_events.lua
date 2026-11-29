@@ -4,10 +4,17 @@ local Customize = require(GetScriptDirectory() .. '/FunLib/custom_loader')
 local Localization = require(GetScriptDirectory() .. '/FunLib/localization')
 local Dialogue = require(GetScriptDirectory() .. '/FunLib/aba_chat_dialogue')
 local Chat = require(GetScriptDirectory() .. '/FunLib/aba_chat')
+local Scenarios = require(GetScriptDirectory() .. '/FunLib/aba_chat_scenarios')
 
 local priorities = { reply = 10, death = 9, multikill = 8, kill = 7,
     healed = 6, buffed = 6, heal_ally = 5, buff_ally = 5,
-    assist = 4, rune = 4, item = 3, respawn = 2 }
+    assist = 4, rune = 4, item = 3, respawn = 2,
+    greet = 10, low_health = 8, survived = 6, human_kill = 5, human_death = 7,
+    tower_down = 4, tower_lost = 6, level_up = 3, roshan_down = 6, match_start = 1 }
+
+local function IsReply(event)
+    return event == 'reply' or event == 'greet'
+end
 
 -- Only active, attributable support effects. No passive auras, lifesteal,
 -- fountain regeneration, self-casts or guesses based on health alone.
@@ -56,6 +63,11 @@ local function State(bot)
     return bot.ohaEventChat
 end
 
+local function IsEscapeFollowUp(bot, state, event)
+    return event == 'survived' and state.lastSpokenEvent == 'low_health'
+        and DotaTime() - (bot.ohaEventLastSpeech or -math.huge) <= 20
+end
+
 local function HeroName(unit)
     local entry = Chat.tHeroNameList[unit:GetUnitName()]
     return entry and (Localization.GetLocale() == 'zh' and entry.sCnName or entry.sEnName)
@@ -74,7 +86,7 @@ end
 function X.Queue(bot, event, context, guaranteed)
     if not X.IsEnabled() or priorities[event] == nil then return false end
     local state, now = State(bot), DotaTime()
-    if now < state.nextSpeech and event ~= 'reply' then return false end
+    if now < state.nextSpeech and not IsReply(event) and not IsEscapeFollowUp(bot, state, event) then return false end
     if now < (state.events[event] or -math.huge) + Number('EventCooldown', 45, 0) then return false end
     if not guaranteed and RandomInt(1, 100) > Number('Chance', 60, 0) then return false end
     if state.pending ~= nil and state.pending.expires >= now
@@ -83,6 +95,26 @@ function X.Queue(bot, event, context, guaranteed)
     state.pending = { event = event, context = context or {},
         due = now + RandomFloat(0.8, 2.0), expires = now + 9 }
     return true
+end
+
+local function QueueShared(bot, event, context, key)
+    if key ~= nil then
+        for index = 1, #GetTeamPlayers(bot:GetTeam()) do
+            local ally = GetTeamMember(index)
+            local state = ally ~= nil and not ally:IsNull() and ally.ohaEventChat
+            for _, signal in ipairs(state and state.shared or {}) do
+                if signal.key == key and DotaTime() - signal.time <= 30 then return false end
+            end
+        end
+    end
+    local queued = X.Queue(bot, event, context)
+    if queued and key ~= nil then
+        local state = State(bot)
+        state.shared = state.shared or {}
+        state.shared[#state.shared + 1] = { key = key, time = DotaTime() }
+        if #state.shared > 16 then table.remove(state.shared, 1) end
+    end
+    return queued
 end
 
 -- Called before the existing rune pickup order. Missing runes alone do not
@@ -235,9 +267,12 @@ local function Speak(bot, state, now)
     if pending.expires < now then state.pending = nil; return end
     if pending.event ~= 'death' and not bot:IsAlive() then state.pending = nil; return end
     if pending.event == 'death' and bot:IsAlive() then state.pending = nil; return end
+    if not Scenarios.IsCurrent(bot, pending.event) then state.pending = nil; return end
     if now < pending.due then return end
-    if pending.event == 'reply' then
+    if IsReply(pending.event) then
         if now < (bot.ohaEventLastSpeech or -math.huge) + 3 then return end
+    elseif IsEscapeFollowUp(bot, state, pending.event) then
+        if now < (bot.ohaEventLastSpeech or -math.huge) + 7 then return end
     elseif now < state.nextSpeech then return end
     local teamLastSpeech = -math.huge
     for index = 1, #GetTeamPlayers(bot:GetTeam()) do
@@ -265,6 +300,7 @@ local function Speak(bot, state, now)
     if #recent > 8 then table.remove(recent, 1) end
     state.recent[key], state.pending = recent, nil
     state.nextSpeech = now + Number('BotCooldown', 24, 1)
+    state.lastSpokenEvent = event
     bot.ohaEventLastSpeech = now
 end
 
@@ -280,6 +316,7 @@ function X.Think(bot)
     local state, now = State(bot), DotaTime()
     if not X.IsEnabled() then
         state.pending, state.initialized, state.team, state.rune = nil, false, nil, nil
+        state.scenarios = nil
         return
     end
     if GetGameState() ~= GAME_STATE_GAME_IN_PROGRESS and GetGameState() ~= GAME_STATE_PRE_GAME then return end
@@ -306,6 +343,9 @@ function X.Think(bot)
     ObserveItems(bot, state)
     ObserveRune(bot, state, now)
     if alive then ObserveSupport(bot, state, now) else state.team = nil end
+    Scenarios.Think(bot, state, function(event, context, key)
+        return QueueShared(bot, event, context, key)
+    end, HeroName)
     state.kills, state.deaths, state.assists, state.alive = kills, deaths, assists, alive
     state.initialized = true
     Speak(bot, state, now)
@@ -318,16 +358,44 @@ function X.OnHumanChat(chat)
     local thanks = { ['ty'] = true, ['thanks'] = true, ['thank you'] = true,
         ['cam on'] = true, ['cảm ơn'] = true, ['cảm ơn bạn'] = true }
     local message = string.lower(chat.string or ''):gsub('^%s+', ''):gsub('[!%.%s]+$', '')
-    if not thanks[message] then return false end
+    local greetings = { ['hello'] = true, ['hi'] = true, ['hey'] = true,
+        ['glhf'] = true, ['xin chào'] = true, ['chào'] = true, ['chao'] = true }
+    if not thanks[message] and not greetings[message] then return false end
     local best, last = nil, -math.huge
+    local human = nil
     for index = 1, #GetTeamPlayers(GetTeam()) do
         local ally = GetTeamMember(index)
+        if ally ~= nil and not ally:IsNull() and ally:GetPlayerID() == chat.player_id then human = ally end
         if RealHero(ally) and IsPlayerBot(ally:GetPlayerID()) then
             local helped = State(ally).helpedHuman
             if helped ~= nil and helped.id == chat.player_id and DotaTime() - helped.time <= 20 and helped.time > last then
                 best, last = ally, helped.time
             end
         end
+    end
+    if human == nil then return false end
+    if greetings[message] then
+        local oldest = math.huge
+        best = nil
+        for index = 1, #GetTeamPlayers(GetTeam()) do
+            local ally = GetTeamMember(index)
+            if RealHero(ally) and IsPlayerBot(ally:GetPlayerID()) then
+                local state = State(ally)
+                if DotaTime() - (state.greetings and state.greetings[chat.player_id] or -math.huge)
+                    < math.max(10, Number('EventCooldown', 45, 0)) then return false end
+                if ally:IsAlive() and (ally.ohaEventLastSpeech or -math.huge) < oldest then
+                    best, oldest = ally, ally.ohaEventLastSpeech or -math.huge
+                end
+            end
+        end
+        if best == nil then return false end
+        local queued = X.Queue(best, 'greet', { ally = HeroName(human) }, true)
+        if queued then
+            local state = State(best)
+            state.greetings = state.greetings or {}
+            state.greetings[chat.player_id] = DotaTime()
+        end
+        return queued
     end
     if best == nil then return false end
     local queued = X.Queue(best, 'reply', {}, true)

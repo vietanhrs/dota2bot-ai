@@ -85,7 +85,7 @@ Customize.Allow_AI_GPT_Response = true
 Customize.Trash_Talk_Level = 1
 
 -- Friendly reactions to memorable actions, independent of trash talk / GPT.
--- English and Vietnamese each have 1,200 composed dialogue variants.
+-- English and Vietnamese each have 2,200 composed dialogue variants.
 Customize.Event_Chat = {
     Enable = true,
     Chance = 60,          -- percent of eligible events that get a reaction

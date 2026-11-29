@@ -4,9 +4,9 @@ Bots react to memorable outcomes with friendly team chat. The default language
 in this fork is Vietnamese; `!sp en` and `!sp vi` switch the shared language.
 The new event catalog falls back to English for `zh`, `ru` and `ja`.
 
-There are **1,200 composed variants per language**: each of 12 categories has
-20 authored cores and five compatible follow-up sentences. This is 240 cores
-and 60 follow-ups per language, composed on demand rather than storing 1,200
+There are **2,200 composed variants per language**: each of 22 categories has
+20 authored cores and five compatible follow-up sentences. This is 440 cores
+and 110 follow-ups per language, composed on demand rather than storing 2,200
 full strings. Hero and item names provide additional context but are not
 included in that count.
 
@@ -24,6 +24,16 @@ included in that count.
 | Being healed | The same support evidence, with this bot as recipient |
 | Being buffed | The same support evidence, with this bot as recipient |
 | Reply to thanks | An allied human thanks a bot that helped that human in the last 20 seconds |
+| Praise a human | A nearby, visible allied human gains a kill between recent samples |
+| Encourage a human | An allied human dies after being observed nearby in the preceding sample |
+| Enemy tower down | A previously alive enemy tower within 2,200 units becomes dead/missing |
+| Allied tower lost | The same evidence for a nearby allied tower |
+| Low-health warning | Below 28% health after recent hero damage, away from the fountain |
+| Narrow escape | A previously observed danger episode ends with four seconds out of danger and no nearby visible enemies |
+| Level milestone | Crosses level 6, 12, 18 or 25; no assumptions about ability availability |
+| Roshan down | Public death timer changes after observing this bot attacking nearby visible Roshan in Roshan mode within five seconds |
+| Opening horn | Observes pregame becoming an active match within the first 20 seconds |
+| Human greeting | An allied human says hello; one living primary bot answers |
 
 Examples:
 
@@ -31,9 +41,15 @@ Examples:
 - `Cảm ơn hồi máu nhé, Omniknight. Mình sẽ cố tận dụng cho tốt.`
 - `Mình bước hơi quá rồi. Mình nằm thì mọi người đánh chắc nhé.`
 - `Thanks for the buff, Ogre Magi. Let's put it to good use.`
+- `Bắt đẹp đấy, Axe! Dành một nhịp nhìn bản đồ nhé.`
+- `Vẫn sống. Vậy là được rồi. Đến lúc nhìn lại bản đồ rồi.`
+- `Trụ mình gần đây đổ rồi. Cố đừng mất thêm gì miễn phí nhé.`
 
 After a bot helps you, `ty`, `thanks`, `thank you`, `cam on`, `cảm ơn` or
-`cảm ơn bạn` can trigger a short acknowledgement from that bot. Ordinary human
+`cảm ơn bạn` can trigger a short acknowledgement from that bot. `hello`, `hi`,
+`hey`, `glhf`, `xin chào`, `chào` or `chao` can get a friendly greeting from a
+living bot. Greetings have a shared per-human cooldown, so repeating hello
+does not make every bot respond. Ordinary human
 chat keeps its existing reply path. Language commands keep their existing
 priority. Event dialogue runs locally and does not require GPT or a network
 service.
@@ -57,7 +73,8 @@ Cooldowns are in seconds. Chance is a percentage per eligible event. To keep
 your own settings across script updates, include this table in your existing
 `game/Customize/general.lua` override. Overrides without this table use the
 same defaults. Set `Enable = false` to disable event dialogue. Set `Chance`
-to zero to suppress spontaneous reactions while allowing replies to thanks.
+to zero to suppress spontaneous reactions while allowing replies to thanks
+and human greetings.
 
 Team chat is the default. Set `AllChat = true` to make event dialogue public;
 support dialogue can reveal item timings or team activity if made public.
@@ -70,9 +87,42 @@ Each bot keeps one pending reaction, with a random 0.8–2 second delay and a
 9-second expiry. Combat events replace less important pending events. Events
 blocked by a bot/category cooldown are dropped. Team cooldowns are coordinated
 through allied hero fields; there is no long backlog. The last eight variants
-per category/language are avoided. Replies to recent thanks can bypass the
+per category/language are avoided. Replies to recent thanks and greetings can bypass the
 24-second bot cooldown, but still respect the team cooldown and a three-second
 minimum since that bot's last event speech.
+
+A narrow-escape follow-up can bypass the normal bot cooldown if its previous
+speech was a low-health warning within 20 seconds. It still waits at least
+seven seconds since that warning and obeys the team cooldown. Low-health and
+escape conditions are checked again before sending: healed-up warnings and
+escape claims after danger returns are discarded.
+
+Human kills/deaths, tower falls, Roshan deaths and the horn have shared event
+keys, preventing multiple allied bots from announcing the same occurrence.
+The shared history is bounded to 16 entries per bot, with a 30-second lifetime.
+
+## Additional scenario limits
+
+Human praise requires the human to be visible and within 1,600 units. Death
+encouragement uses the last visible living position from a sample no older
+than 1.5 seconds; hidden/dead hero positions are never queried. Old scores and
+replacement hero handles are baselined rather than celebrated retroactively.
+
+Towers are sampled every two seconds using the Bot API's 0–10 tower indices.
+Missing towers on startup, remote losses, and changes across a sampling gap
+greater than three seconds are not announced. Tower and human observations are
+cleared when the bot dies. Roshan speech requires a fresh death-timer change
+and a recent visible Roshan attack target within 1,600 units while in Roshan
+mode; approaching the pit alone does not qualify. It does not claim a kill, Aegis ownership or which
+team won the pit fight. Milestone lines mention the level, not a promised
+ultimate cast or skill upgrade.
+
+Danger episodes expire after 25 seconds and are cleared by death. Health
+regeneration, low health without recent hero damage and fountain activity do
+not create new danger stories. Survival means the bot is alive, has had no
+recent hero damage for four seconds since the last dangerous sample, and sees
+no enemy heroes within 1,200 units; it is not a claim that unseen enemies are
+absent.
 
 ## Support attribution and limits
 
@@ -138,6 +188,11 @@ In a fresh local lobby:
 5. After a support bot helps you, type `cảm ơn` or `thanks`. Check its reply.
 6. Switch `!sp en` / `!sp vi`, check team-only delivery and cooldown spacing,
    then restore your preferred chance.
+7. Get a kill and die near an allied bot, destroy nearby towers on both sides,
+   reach a milestone level and finish a Roshan attempt. Check that teammates
+   do not all announce the same event.
+8. Survive a low-health fight and type `xin chào` or `hello`. Check the escape
+   follow-up and greeting without a burst of repeated messages.
 
 Mocked tests cannot validate engine callback scheduling, handle identity or
 actual chat delivery. Those checks still require an in-game match.

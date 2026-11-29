@@ -1,5 +1,5 @@
 -- Hand-written dialogue cores and compatible follow-ups.
--- 12 events x 20 cores x 5 follow-ups = 1,200 variants per locale.
+-- 22 events x 20 cores x 5 follow-ups = 2,200 variants per locale.
 -- Variants are composed on demand, without materializing large chat tables.
 local X = {}
 local catalog = {
@@ -752,6 +752,11 @@ local catalog = {
         },
     },
 }
+
+local extra = require(GetScriptDirectory() .. '/FunLib/aba_chat_dialogue_extra')
+for locale, events in pairs(extra) do
+    for event, pool in pairs(events) do catalog[locale][event] = pool end
+end
 
 local function Pool(event, locale)
     return (catalog[locale] or catalog.en)[event]
